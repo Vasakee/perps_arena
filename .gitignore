@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js
+web/.next/
+web/out/
+web/.vercel/
+
+# Anchor / Rust build artifacts & private keypairs
+anchor/target/
+anchor/.anchor/
+anchor/test-ledger/
+**/*.keypair.json
+**/*-keypair.json
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+*.log

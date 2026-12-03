@@ -1,0 +1,1506 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
+import {
+  AlertTriangle,
+  Award,
+  Check,
+  Copy,
+  ExternalLink,
+  Flame,
+  HelpCircle,
+  Play,
+  RotateCcw,
+  Shield,
+  ShieldCheck,
+  Swords,
+  Timer,
+  TrendingDown,
+  TrendingUp,
+  Volume2,
+  VolumeX,
+  Zap,
+} from "lucide-react";
+import {
+  LiveMarketTelemetry,
+  MARKETS,
+  MarketSymbol,
+  PriceTick,
+  fetchLiveCandles,
+  fetchLiveMarkets,
+} from "@/lib/pyth";
+import {
+  LeverageOption,
+  STARTING_BALANCE,
+  TraderState,
+  closePosition,
+  computeArenaScore,
+  computeEquity,
+  computeUnrealizedPnl,
+  createInitialTraderState,
+  getRankForXp,
+  openPosition,
+  stepGhostOpponent,
+  tickTraderState,
+} from "@/lib/perp-engine";
+import {
+  OnChainMatch,
+  buildCreateMatchIx,
+  buildInitProfileIx,
+  buildJoinMatchIx,
+  buildPlaceSpectatorBetIx,
+  buildSettleMatchIx,
+  explorerTxUrl,
+  fetchOnChainMatches,
+  fetchOnChainProfiles,
+  fetchOnChainSpectatorPool,
+  sendAndConfirmArenaTx,
+  shortenAddress,
+} from "@/lib/solana";
+import { ArenaChart } from "./ArenaChart";
+import { GuidedTour } from "./GuidedTour";
+import { HowToPlayModal } from "./HowToPlayModal";
+import { sfx } from "@/lib/sfx";
+import {
+  CoachReport,
+  LeaderboardEntry,
+  UnderArenaDrawer,
+} from "./UnderArenaDrawer";
+
+type MatchPhase = "IDLE" | "LIVE" | "FINISHED";
+type GameMode = "QUICK_MATCH" | "DAILY_CHALLENGE";
+
+const MATCH_DURATION_SEC = 180; // 3-minute esports round
+
+export function PerpsArenaApp() {
+  const { connection } = useConnection();
+  const { publicKey, connected, sendTransaction } = useWallet();
+
+  // Real live perpetuals market state (zero hardcoded prices or funding rates)
+  const [symbol, setSymbol] = useState<MarketSymbol>("SOL-PERP");
+  const [liveMarkets, setLiveMarkets] = useState<
+    Partial<Record<MarketSymbol, LiveMarketTelemetry>>
+  >({});
+  const [ticks, setTicks] = useState<PriceTick[]>([]);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+
+  // Onboarding & audio UI
+  const [showGuide, setShowGuide] = useState<boolean>(false);
+  const [showTour, setShowTour] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(false);
+  const prevLiqCountRef = useRef<number>(0);
+
+  // Arena match state
+  const [gameMode, setGameMode] = useState<GameMode>("QUICK_MATCH");
+  const [stakeMode, setStakeMode] = useState<"PRACTICE" | "STAKED">("PRACTICE");
+  const [phase, setPhase] = useState<MatchPhase>("IDLE");
+  const [secondsLeft, setSecondsLeft] = useState<number>(MATCH_DURATION_SEC);
+
+  // Controls
+  const [leverage, setLeverage] = useState<LeverageOption>(5);
+  const [sizeFraction, setSizeFraction] = useState<number>(0.5);
+
+  // Traders
+  const [player, setPlayer] = useState<TraderState>(() =>
+    createInitialTraderState()
+  );
+  const [opponent, setOpponent] = useState<TraderState>(() =>
+    createInitialTraderState()
+  );
+
+  // Real On-Chain Leaderboard, Lobby & Profile State (zero placeholder entries)
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState<boolean>(false);
+  const [onChainMatches, setOnChainMatches] = useState<OnChainMatch[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState<boolean>(false);
+  const [settleBusy, setSettleBusy] = useState<boolean>(false);
+  const [settleTxSig, setSettleTxSig] = useState<string | null>(null);
+  const [registerBusy, setRegisterBusy] = useState<boolean>(false);
+  const [sessionXpDelta, setSessionXpDelta] = useState<number>(0);
+
+  // On-chain match & tx state
+  const [activeMatchId, setActiveMatchId] = useState<bigint | null>(null);
+  const [matchTxSig, setMatchTxSig] = useState<string | null>(null);
+  const [txBusy, setTxBusy] = useState<boolean>(false);
+  const [txError, setTxError] = useState<string | null>(null);
+  const [spectatorBusy, setSpectatorBusy] = useState<boolean>(false);
+  const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
+  const [incomingChallenge, setIncomingChallenge] = useState<{
+    matchId: bigint;
+    asset: MarketSymbol;
+    host: string;
+  } | null>(null);
+
+  // Under-the-Arena state (real on-chain pool starts at 0.00 SOL)
+  const [coachReport, setCoachReport] = useState<CoachReport | null>(null);
+  const [coachLoading, setCoachLoading] = useState<boolean>(false);
+  const [spectatorPool, setSpectatorPool] = useState<{
+    playerSol: number;
+    opponentSol: number;
+    userPick: "PLAYER" | "OPPONENT" | null;
+    userAmount: number;
+    txSig?: string | null;
+  }>({
+    playerSol: 0,
+    opponentSol: 0,
+    userPick: null,
+    userAmount: 0,
+    txSig: null,
+  });
+
+  const market = MARKETS[symbol];
+  const currentPrice =
+    ticks[ticks.length - 1]?.price ?? liveMarkets[symbol]?.markPrice ?? 0;
+
+  // Derive connected user's real on-chain profile if registered
+  const myOnChainProfile = useMemo(() => {
+    if (!publicKey) return null;
+    const addr = publicKey.toBase58();
+    return leaderboard.find((p) => p.wallet === addr) ?? null;
+  }, [leaderboard, publicKey]);
+
+  const xp = (myOnChainProfile?.xp ?? 0) + sessionXpDelta;
+  const elo = myOnChainProfile?.elo ?? 1000;
+  const streak = myOnChainProfile?.streak ?? 0;
+  const playerName =
+    myOnChainProfile?.handle ??
+    (connected && publicKey
+      ? shortenAddress(publicKey.toBase58(), 4)
+      : "YOU (Guest)");
+  const opponentName =
+    gameMode === "DAILY_CHALLENGE" ? "DAILY TARGET" : "GHOST-09 (AI)";
+
+  const recentPricesRef = useRef<number[]>([]);
+  recentPricesRef.current = ticks.slice(-20).map((t) => t.price);
+  const symbolRef = useRef<MarketSymbol>(symbol);
+  symbolRef.current = symbol;
+
+  // 1. Check URL for incoming 1v1 challenge & first-visit guide
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const matchParam = params.get("match");
+      const assetParam = params.get("asset") as MarketSymbol | null;
+      const hostParam = params.get("host");
+      if (matchParam && /^\d+$/.test(matchParam)) {
+        const validAsset: MarketSymbol =
+          assetParam && assetParam in MARKETS ? assetParam : "SOL-PERP";
+        setIncomingChallenge({
+          matchId: BigInt(matchParam),
+          asset: validAsset,
+          host: hostParam || "Challenger",
+        });
+        setSymbol(validAsset);
+        setStakeMode("STAKED");
+      }
+      const seen = window.localStorage.getItem("perps-arena-seen-guide");
+      if (!seen && !matchParam) {
+        setShowGuide(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closeGuide = () => {
+    setShowGuide(false);
+    try {
+      window.localStorage.setItem("perps-arena-seen-guide", "1");
+    } catch {
+      // ignore
+    }
+  };
+
+  // 2. Fetch real on-chain PlayerProfile PDAs from Solana Devnet
+  const refreshLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    try {
+      const profiles = await fetchOnChainProfiles(connection);
+      const rows: LeaderboardEntry[] = profiles.map((p, idx) => {
+        const total = p.wins + p.losses;
+        return {
+          rank: idx + 1,
+          pda: p.pda,
+          handle: p.username,
+          wallet: p.authority,
+          tier: getRankForXp(p.xp).name,
+          elo: p.elo,
+          xp: p.xp,
+          wins: p.wins,
+          losses: p.losses,
+          winRate: total > 0 ? Math.round((p.wins / total) * 100) : 0,
+          streak: p.streak,
+        };
+      });
+      setLeaderboard(rows);
+    } catch {
+      // keep existing state on transient RPC error
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, [connection]);
+
+  const refreshMatches = useCallback(async () => {
+    setMatchesLoading(true);
+    try {
+      const list = await fetchOnChainMatches(connection);
+      setOnChainMatches(list);
+    } catch {
+      // keep existing state on transient RPC error
+    } finally {
+      setMatchesLoading(false);
+    }
+  }, [connection]);
+
+  useEffect(() => {
+    void refreshLeaderboard();
+    void refreshMatches();
+  }, [refreshLeaderboard, refreshMatches]);
+
+  // 3. Register real on-chain PlayerProfile PDA on Solana Devnet
+  const handleRegisterProfile = async (username: string) => {
+    setTxError(null);
+    if (!connected || !publicKey) {
+      setTxError("Connect Solflare or Phantom (Devnet) to register on-chain.");
+      return;
+    }
+    setRegisterBusy(true);
+    try {
+      const ix = buildInitProfileIx(publicKey, username);
+      await sendAndConfirmArenaTx(connection, publicKey, sendTransaction, ix, 0.005);
+      await refreshLeaderboard();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Profile registration cancelled.";
+      setTxError(msg);
+    } finally {
+      setRegisterBusy(false);
+    }
+  };
+
+  // 4. Poll real live perp market telemetry (/api/markets) every 3s
+  useEffect(() => {
+    let active = true;
+    const syncMarkets = async () => {
+      const data = await fetchLiveMarkets();
+      if (!active || Object.keys(data).length === 0) return;
+      setLiveMarkets(data);
+    };
+    void syncMarkets();
+    const id = setInterval(() => void syncMarkets(), 3000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  // 5. Load real historical 1m candles whenever active market changes
+  useEffect(() => {
+    let active = true;
+    const loadCandles = async () => {
+      const candles = await fetchLiveCandles(MARKETS[symbol].base);
+      if (!active) return;
+      if (candles.length > 0) {
+        setTicks(candles);
+      }
+    };
+    void loadCandles();
+    return () => {
+      active = false;
+    };
+  }, [symbol]);
+
+  // 6. Subscribe to real live WebSocket price stream (wss://api.hyperliquid.xyz/ws allMids)
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let closed = false;
+
+    const connect = () => {
+      try {
+        ws = new WebSocket("wss://api.hyperliquid.xyz/ws");
+        ws.onopen = () => {
+          setWsConnected(true);
+          ws?.send(
+            JSON.stringify({
+              method: "subscribe",
+              subscription: { type: "allMids" },
+            })
+          );
+        };
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data as string) as {
+              channel?: string;
+              data?: { mids?: Record<string, string> };
+            };
+            const mids = msg.data?.mids;
+            if (!mids) return;
+            const activeBase = MARKETS[symbolRef.current].base;
+            const rawPx = mids[activeBase];
+            if (!rawPx) return;
+            const px = Number(rawPx);
+            if (!Number.isFinite(px) || px <= 0) return;
+
+            setTicks((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.price === px && Date.now() - last.time < 500) {
+                return prev;
+              }
+              return [
+                ...prev.slice(-119),
+                { time: Date.now(), price: px, source: "live" },
+              ];
+            });
+          } catch {
+            // ignore malformed ws frame
+          }
+        };
+        ws.onclose = () => {
+          setWsConnected(false);
+          if (!closed) {
+            setTimeout(connect, 2500);
+          }
+        };
+        ws.onerror = () => {
+          setWsConnected(false);
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      ws?.close();
+    };
+  }, []);
+
+  // 7. Poll real on-chain SpectatorPool PDA when an on-chain match is active
+  useEffect(() => {
+    if (activeMatchId === null) return;
+    let active = true;
+    const syncPool = async () => {
+      const pool = await fetchOnChainSpectatorPool(connection, activeMatchId);
+      if (!active || !pool) return;
+      setSpectatorPool((prev) => ({
+        ...prev,
+        playerSol: pool.playerSol,
+        opponentSol: pool.opponentSol,
+      }));
+    };
+    void syncPool();
+    const id = setInterval(() => void syncPool(), 5000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [activeMatchId, connection]);
+
+  const handleSelectSymbol = useCallback(
+    (nextSym: MarketSymbol) => {
+      if (phase === "LIVE") return;
+      setSymbol(nextSym);
+      setTicks([]);
+    },
+    [phase]
+  );
+
+  // Step player liquidation/drawdown & AI ghost opponent on each REAL price tick
+  useEffect(() => {
+    if (phase !== "LIVE" || currentPrice <= 0) return;
+    setPlayer((prev) => tickTraderState(prev, currentPrice));
+    setOpponent((prev) => stepGhostOpponent(prev, recentPricesRef.current));
+  }, [currentPrice, phase]);
+
+  // Play liquidation sound if player gets liquidated
+  useEffect(() => {
+    if (player.liquidations > prevLiqCountRef.current) {
+      sfx.liquidation(muted);
+    }
+    prevLiqCountRef.current = player.liquidations;
+  }, [player.liquidations, muted]);
+
+  // Final 10-second esports countdown ticks
+  useEffect(() => {
+    if (phase === "LIVE" && secondsLeft > 0 && secondsLeft <= 10) {
+      sfx.countdownTick(muted);
+    }
+  }, [phase, secondsLeft, muted]);
+
+  const playerScore = useMemo(
+    () => computeArenaScore(player, currentPrice),
+    [player, currentPrice]
+  );
+  const opponentScore = useMemo(
+    () => computeArenaScore(opponent, currentPrice),
+    [opponent, currentPrice]
+  );
+
+  const requestCoach = useCallback(
+    async (
+      finalPlayer: TraderState,
+      finalMark: number,
+      finalOppScore: number
+    ) => {
+      setCoachLoading(true);
+      try {
+        const sc = computeArenaScore(finalPlayer, finalMark);
+        const res = await fetch("/api/coach", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symbol,
+            trades: finalPlayer.trades,
+            score: sc,
+            opponentScore: finalOppScore,
+            won: sc.totalScore >= finalOppScore,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as CoachReport;
+          setCoachReport(data);
+        }
+      } finally {
+        setCoachLoading(false);
+      }
+    },
+    [symbol]
+  );
+
+  // Match countdown timer
+  useEffect(() => {
+    if (phase !== "LIVE") return;
+    if (secondsLeft <= 0) {
+      const closedPlayer = player.position
+        ? closePosition(player, currentPrice)
+        : player;
+      const closedOpponent = opponent.position
+        ? closePosition(opponent, currentPrice)
+        : opponent;
+      setPlayer(closedPlayer);
+      setOpponent(closedOpponent);
+      setPhase("FINISHED");
+
+      const pScore = computeArenaScore(closedPlayer, currentPrice);
+      const oScore = computeArenaScore(closedOpponent, currentPrice);
+      const won = pScore.totalScore >= oScore.totalScore;
+      setSessionXpDelta((prev) => prev + (won ? 150 : 40));
+
+      void requestCoach(closedPlayer, currentPrice, oScore.totalScore);
+      return;
+    }
+
+    const id = setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
+    return () => clearTimeout(id);
+  }, [phase, secondsLeft, player, opponent, currentPrice, requestCoach]);
+
+  const startMatch = async () => {
+    setTxError(null);
+
+    if (stakeMode === "STAKED") {
+      if (!connected || !publicKey) {
+        setTxError(
+          "Connect Solflare or Phantom (Devnet) first to lock your 0.05 SOL stake."
+        );
+        return;
+      }
+
+      setTxBusy(true);
+      try {
+        const matchId = BigInt(Date.now());
+        const stakeLamports = BigInt(Math.round(0.05 * LAMPORTS_PER_SOL));
+        const ix = buildCreateMatchIx(
+          publicKey,
+          publicKey,
+          matchId,
+          symbol,
+          stakeLamports
+        );
+        const sig = await sendAndConfirmArenaTx(
+          connection,
+          publicKey,
+          sendTransaction,
+          ix,
+          0.06
+        );
+        setActiveMatchId(matchId);
+        setMatchTxSig(sig);
+        setSettleTxSig(null);
+        void refreshMatches();
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Transaction cancelled or failed.";
+        setTxError(msg);
+        setTxBusy(false);
+        return;
+      } finally {
+        setTxBusy(false);
+      }
+    } else {
+      setActiveMatchId(null);
+      setMatchTxSig(null);
+    }
+
+    setPlayer(createInitialTraderState());
+    setOpponent(createInitialTraderState());
+    setSecondsLeft(MATCH_DURATION_SEC);
+    setCoachReport(null);
+    setSpectatorPool({
+      playerSol: 0,
+      opponentSol: 0,
+      userPick: null,
+      userAmount: 0,
+      txSig: null,
+    });
+    setPhase("LIVE");
+    sfx.matchStart(muted);
+  };
+
+  const handleOpen = useCallback(
+    (side: "LONG" | "SHORT") => {
+      if (phase !== "LIVE" || currentPrice <= 0) return;
+      if (side === "LONG") sfx.openLong(muted);
+      else sfx.openShort(muted);
+      setPlayer((prev) =>
+        openPosition(prev, side, currentPrice, leverage, sizeFraction)
+      );
+    },
+    [phase, currentPrice, leverage, sizeFraction, muted]
+  );
+
+  const handleClose = useCallback(() => {
+    if (phase !== "LIVE" || currentPrice <= 0) return;
+    setPlayer((prev) => {
+      if (!prev.position) return prev;
+      const pnl = computeUnrealizedPnl(prev.position, currentPrice);
+      if (pnl >= 0) sfx.closeWin(muted);
+      else sfx.closeLoss(muted);
+      return closePosition(prev, currentPrice);
+    });
+  }, [phase, currentPrice, muted]);
+
+  // Esports keyboard hotkeys while match is LIVE: L = Long, S = Short, Space = Close
+  useEffect(() => {
+    if (phase !== "LIVE") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const key = e.key.toLowerCase();
+      if (key === "l" && !player.position) {
+        e.preventDefault();
+        handleOpen("LONG");
+      } else if (key === "s" && !player.position) {
+        e.preventDefault();
+        handleOpen("SHORT");
+      } else if (e.code === "Space" && player.position) {
+        e.preventDefault();
+        handleClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, player.position, handleOpen, handleClose]);
+
+  const handleCopyInvite = async () => {
+    if (activeMatchId === null) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("match", activeMatchId.toString());
+    url.searchParams.set("asset", symbol);
+    url.searchParams.set("host", playerName);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleJoinChallenge = async () => {
+    if (!incomingChallenge) return;
+    setTxError(null);
+    if (!connected || !publicKey) {
+      setTxError(
+        "Connect Solflare or Phantom (Devnet) to accept this 0.05 SOL 1v1 challenge."
+      );
+      return;
+    }
+
+    setTxBusy(true);
+    try {
+      const ix = buildJoinMatchIx(publicKey, incomingChallenge.matchId);
+      const sig = await sendAndConfirmArenaTx(
+        connection,
+        publicKey,
+        sendTransaction,
+        ix,
+        0.06
+      );
+      setActiveMatchId(incomingChallenge.matchId);
+      setMatchTxSig(sig);
+      setSettleTxSig(null);
+      setIncomingChallenge(null);
+      void refreshMatches();
+
+      setPlayer(createInitialTraderState());
+      setOpponent(createInitialTraderState());
+      setSecondsLeft(MATCH_DURATION_SEC);
+      setCoachReport(null);
+      setPhase("LIVE");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not join on-chain match (ensure you use a different wallet than Player A).";
+      setTxError(msg);
+    } finally {
+      setTxBusy(false);
+    }
+  };
+
+  const handleSpectatorPick = async (
+    pick: "PLAYER" | "OPPONENT",
+    amountSol: number
+  ) => {
+    setTxError(null);
+    if (!connected || !publicKey || activeMatchId === null) {
+      setTxError(
+        "Start a Staked (0.05 SOL) on-chain match with your wallet to place real Devnet spectator bets."
+      );
+      return;
+    }
+
+    setSpectatorBusy(true);
+    try {
+      const lamports = BigInt(Math.round(amountSol * LAMPORTS_PER_SOL));
+      const ix = buildPlaceSpectatorBetIx(
+        publicKey,
+        activeMatchId,
+        pick === "PLAYER",
+        lamports
+      );
+      const sig = await sendAndConfirmArenaTx(
+        connection,
+        publicKey,
+        sendTransaction,
+        ix,
+        amountSol + 0.005
+      );
+
+      const updatedPool = await fetchOnChainSpectatorPool(
+        connection,
+        activeMatchId
+      );
+      setSpectatorPool({
+        playerSol:
+          updatedPool?.playerSol ??
+          spectatorPool.playerSol + (pick === "PLAYER" ? amountSol : 0),
+        opponentSol:
+          updatedPool?.opponentSol ??
+          spectatorPool.opponentSol + (pick === "OPPONENT" ? amountSol : 0),
+        userPick: pick,
+        userAmount: amountSol,
+        txSig: sig,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Spectator prediction tx cancelled.";
+      setTxError(msg);
+    } finally {
+      setSpectatorBusy(false);
+    }
+  };
+
+  const handleJoinLobbyMatch = async (m: OnChainMatch) => {
+    setTxError(null);
+    if (!connected || !publicKey) {
+      setTxError("Connect Solflare or Phantom (Devnet) to join this on-chain match.");
+      return;
+    }
+    setTxBusy(true);
+    try {
+      const ix = buildJoinMatchIx(publicKey, m.matchId);
+      const sig = await sendAndConfirmArenaTx(
+        connection,
+        publicKey,
+        sendTransaction,
+        ix,
+        m.stakeSol + 0.01
+      );
+      setActiveMatchId(m.matchId);
+      setMatchTxSig(sig);
+      setSettleTxSig(null);
+      if (m.assetSymbol in MARKETS) {
+        setSymbol(m.assetSymbol as MarketSymbol);
+      }
+      setPlayer(createInitialTraderState());
+      setOpponent(createInitialTraderState());
+      setSecondsLeft(MATCH_DURATION_SEC);
+      setCoachReport(null);
+      setPhase("LIVE");
+      void refreshMatches();
+    } catch (err) {
+      setTxError(
+        err instanceof Error ? err.message : "Failed to join on-chain match."
+      );
+    } finally {
+      setTxBusy(false);
+    }
+  };
+
+  const handleSpectateLobbyMatch = (m: OnChainMatch) => {
+    setActiveMatchId(m.matchId);
+    setTxError(null);
+  };
+
+  const handleSettleOnChainMatch = async (m: OnChainMatch) => {
+    setTxError(null);
+    if (!connected || !publicKey) {
+      setTxError("Connect the match authority wallet to settle on Solana Devnet.");
+      return;
+    }
+    setSettleBusy(true);
+    try {
+      const playerAPub = new PublicKey(m.playerA);
+      const playerBPub = new PublicKey(m.playerB);
+      const pScore = BigInt(playerScore.totalScore);
+      const oScore = BigInt(opponentScore.totalScore);
+      const winnerPub = pScore >= oScore ? playerAPub : playerBPub;
+
+      const ix = await buildSettleMatchIx(
+        connection,
+        publicKey,
+        m.matchId,
+        playerAPub,
+        playerBPub,
+        winnerPub,
+        pScore,
+        oScore
+      );
+      const sig = await sendAndConfirmArenaTx(
+        connection,
+        publicKey,
+        sendTransaction,
+        ix,
+        0.005
+      );
+      setSettleTxSig(sig);
+      await Promise.all([refreshMatches(), refreshLeaderboard()]);
+    } catch (err) {
+      setTxError(
+        err instanceof Error
+          ? err.message
+          : "On-chain settlement failed (match must be Active with Player B joined)."
+      );
+    } finally {
+      setSettleBusy(false);
+    }
+  };
+
+  const activeOnChainMatch = useMemo(() => {
+    if (activeMatchId === null) return null;
+    return onChainMatches.find((m) => m.matchId === activeMatchId) ?? null;
+  }, [onChainMatches, activeMatchId]);
+
+  const rankTier = getRankForXp(xp);
+  const playerEquity = computeEquity(player, currentPrice);
+  const unrealized = computeUnrealizedPnl(player.position, currentPrice);
+  const unrealizedRoe = player.position
+    ? (unrealized / player.position.margin) * 100
+    : 0;
+
+  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
+  const secs = String(secondsLeft % 60).padStart(2, "0");
+
+  const scoreDiff = playerScore.totalScore - opponentScore.totalScore;
+  const playerBarPct = Math.min(85, Math.max(15, 50 + scoreDiff * 0.25));
+
+  return (
+    <div className="min-h-screen bg-[#090A0D] text-slate-100 selection:bg-emerald-500/30">
+      {/* Top Broadcast Header */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#090A0D]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400">
+              <Swords className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-bold tracking-tight text-white">
+                  PERPS ARENA
+                </span>
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                  SOLANA DEVNET
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                3-Minute Competitive Perps ·{" "}
+                {wsConnected ? "Live WebSocket Feed" : "Connecting Live Feed..."}
+              </p>
+            </div>
+          </div>
+
+          {/* Market Switcher Pills */}
+          <div className="hidden items-center gap-1 rounded-xl border border-white/10 bg-[#111318] p-1 md:flex">
+            {(Object.keys(MARKETS) as MarketSymbol[]).map((sym) => {
+              const active = sym === symbol;
+              return (
+                <button
+                  key={sym}
+                  disabled={phase === "LIVE"}
+                  onClick={() => handleSelectSymbol(sym)}
+                  className={`rounded-lg px-3 py-1.5 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                    active
+                      ? "bg-white text-[#090A0D]"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {MARKETS[sym].base}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Demo Tour + Guide + Mute + Real On-Chain Rank Pill + Wallet Adapter */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setMuted((m) => !m)}
+              title={muted ? "Unmute Arcade SFX" : "Mute Arcade SFX"}
+              aria-label={muted ? "Unmute Arcade SFX" : "Mute Arcade SFX"}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#111318] text-slate-300 hover:border-white/30 hover:text-white transition-colors cursor-pointer"
+            >
+              {muted ? (
+                <VolumeX className="h-4 w-4 text-slate-500" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-emerald-400" />
+              )}
+            </button>
+            <button
+              onClick={() => setShowTour(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+            >
+              <span>Demo Tour</span>
+            </button>
+            <button
+              onClick={() => setShowGuide(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#111318] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-white/30 hover:text-white transition-colors cursor-pointer"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-slate-300" />
+              <span className="hidden sm:inline">Guide</span>
+            </button>
+            <div className="hidden sm:flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#111318] px-3 py-1.5 font-mono text-xs">
+              <span className="text-amber-400 font-bold">{rankTier.name}</span>
+              <span className="text-slate-600">|</span>
+              <span className="text-white">{elo} ELO</span>
+              <span className="text-slate-600">|</span>
+              <span className="inline-flex items-center gap-1 text-amber-400">
+                <Flame className="h-3.5 w-3.5" /> {streak}
+              </span>
+            </div>
+            <WalletMultiButton className="!h-9 !rounded-xl !bg-white !px-3.5 !text-xs !font-bold !text-[#090A0D] hover:!bg-slate-200" />
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6">
+        {/* Incoming 1v1 On-Chain Challenge Banner */}
+        {incomingChallenge && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/50 bg-emerald-500/10 px-4 py-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                <Swords className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-white">
+                  1v1 On-Chain Challenge from {incomingChallenge.host}
+                </div>
+                <div className="font-mono text-xs text-emerald-300">
+                  Match #{incomingChallenge.matchId.toString().slice(-6)} ·{" "}
+                  {incomingChallenge.asset} · 0.05 SOL Devnet Escrow
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIncomingChallenge(null)}
+                className="rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5 cursor-pointer"
+              >
+                Dismiss
+              </button>
+              <button
+                disabled={txBusy}
+                onClick={() => void handleJoinChallenge()}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-[#090A0D] hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                {txBusy ? "Joining On-Chain..." : "Accept & Stake 0.05 SOL"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mode Bar & Match Status */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              disabled={phase === "LIVE"}
+              onClick={() => setGameMode("QUICK_MATCH")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                gameMode === "QUICK_MATCH"
+                  ? "border-white/30 bg-white/10 text-white"
+                  : "border-white/10 text-slate-400 hover:text-white"
+              }`}
+            >
+              <Swords className="h-3.5 w-3.5 text-emerald-400" />
+              1v1 Quick Match
+            </button>
+            <button
+              disabled={phase === "LIVE"}
+              onClick={() => setGameMode("DAILY_CHALLENGE")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                gameMode === "DAILY_CHALLENGE"
+                  ? "border-amber-400/50 bg-amber-400/10 text-amber-300"
+                  : "border-white/10 text-slate-400 hover:text-white"
+              }`}
+            >
+              <Award className="h-3.5 w-3.5 text-amber-400" />
+              Daily Challenge
+            </button>
+          </div>
+
+          {gameMode === "DAILY_CHALLENGE" && (
+            <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-200">
+              <strong>Today&apos;s Mission:</strong> Finish positive on{" "}
+              {symbol} with &lt;5% max drawdown &amp; 0 liquidations (+250 XP).
+            </div>
+          )}
+
+          {/* Live Match Timer */}
+          <div className="flex items-center gap-3">
+            <div
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 font-mono text-sm font-bold tabular-nums ${
+                phase === "LIVE" && secondsLeft <= 20
+                  ? "border-rose-500/60 bg-rose-500/15 text-rose-300 animate-pulse"
+                  : "border-white/10 bg-[#111318] text-white"
+              }`}
+            >
+              <Timer className="h-4 w-4 text-emerald-400" />
+              <span>
+                {mins}:{secs}
+              </span>
+            </div>
+
+            {phase !== "LIVE" ? (
+              <button
+                disabled={txBusy || currentPrice <= 0}
+                onClick={() => void startMatch()}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-[#090A0D] shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                {txBusy
+                  ? "Escrowing 0.05 SOL..."
+                  : phase === "FINISHED"
+                    ? "Play Rematch"
+                    : stakeMode === "STAKED"
+                      ? "Stake 0.05 SOL & Play"
+                      : "Start 3:00 Match"}
+              </button>
+            ) : (
+              <button
+                onClick={() => setSecondsLeft(0)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 cursor-pointer"
+              >
+                Finish Early
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ABOVE THE FOLD: THE ARENA STAGE */}
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+          {/* Left Column: Opponent Race Bar + Live Chart + Active Position Strip */}
+          <div className="flex min-w-0 flex-col gap-4">
+            {/* Esports Opponent Race Bar */}
+            <div
+              data-tour="race-bar"
+              className="rounded-xl border border-white/10 bg-[#111318] p-3.5"
+            >
+              <div className="flex items-center justify-between text-xs font-mono mb-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  <span className="font-bold text-white">{playerName}</span>
+                  <span className="text-emerald-400 font-bold">
+                    {playerScore.totalScore} pts
+                  </span>
+                  <span className="text-slate-400">
+                    ({playerScore.netPnlPercent >= 0 ? "+" : ""}
+                    {playerScore.netPnlPercent.toFixed(2)}%)
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-400">
+                    ({opponentScore.netPnlPercent >= 0 ? "+" : ""}
+                    {opponentScore.netPnlPercent.toFixed(2)}%)
+                  </span>
+                  <span className="text-rose-400 font-bold">
+                    {opponentScore.totalScore} pts
+                  </span>
+                  <span className="font-bold text-white">{opponentName}</span>
+                  <span className="h-2 w-2 rounded-full bg-rose-400" />
+                </div>
+              </div>
+              <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-500 to-emerald-400 transition-all duration-300"
+                  style={{ width: `${playerBarPct}%` }}
+                />
+                <div
+                  className="absolute inset-y-0 right-0 bg-gradient-to-l from-rose-500 to-rose-400 transition-all duration-300"
+                  style={{ width: `${100 - playerBarPct}%` }}
+                />
+                <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/70" />
+              </div>
+            </div>
+
+            {/* Live Chart */}
+            <div data-tour="chart" className="relative">
+              <ArenaChart
+                ticks={ticks}
+                position={player.position}
+                trades={player.trades}
+                decimals={market.decimals}
+                symbol={symbol}
+              />
+
+              {phase === "IDLE" && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-[#090A0D]/75 backdrop-blur-sm p-6 text-center">
+                  <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 font-mono text-xs text-emerald-300">
+                    <Zap className="h-3.5 w-3.5" />
+                    {currentPrice > 0
+                      ? `LIVE ${symbol} @ $${currentPrice.toFixed(market.decimals)}`
+                      : "CONNECTING TO LIVE PERPS FEED..."}
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                    Ready to Enter the Arena?
+                  </h1>
+                  <p className="mt-2 max-w-md text-xs sm:text-sm text-slate-300">
+                    Trade 100% real-time {symbol} price ticks with $10,000 arena
+                    margin. Outscore {opponentName} in 3 minutes while
+                    protecting your drawdown.
+                  </p>
+                  <button
+                    disabled={txBusy || currentPrice <= 0}
+                    onClick={() => void startMatch()}
+                    className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-6 py-3 text-sm font-bold text-[#090A0D] shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    {stakeMode === "STAKED"
+                      ? "Stake 0.05 SOL & Start Match"
+                      : "Start 3:00 Quick Match"}
+                  </button>
+                </div>
+              )}
+
+              {phase === "FINISHED" && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-[#090A0D]/85 backdrop-blur-md p-6 text-center">
+                  <span
+                    className={`rounded-full px-3 py-1 font-mono text-xs font-bold ${
+                      playerScore.totalScore >= opponentScore.totalScore
+                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                        : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                    }`}
+                  >
+                    {playerScore.totalScore >= opponentScore.totalScore
+                      ? "VICTORY · +150 XP"
+                      : "DEFEAT · +40 XP"}
+                  </span>
+                  <h2 className="mt-2 text-2xl font-bold text-white">
+                    Final Score: {playerScore.totalScore} vs{" "}
+                    {opponentScore.totalScore}
+                  </h2>
+                  <p className="mt-1 font-mono text-xs text-slate-300">
+                    Net PnL: {playerScore.netPnlUsd >= 0 ? "+" : ""}$
+                    {playerScore.netPnlUsd.toFixed(2)} · Max Drawdown:{" "}
+                    {playerScore.maxDrawdownPercent.toFixed(1)}% · Liquidations:{" "}
+                    {player.liquidations}
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                    {activeOnChainMatch &&
+                      activeOnChainMatch.status === "Active" &&
+                      publicKey?.toBase58() === activeOnChainMatch.authority &&
+                      !settleTxSig && (
+                        <button
+                          disabled={settleBusy}
+                          onClick={() =>
+                            void handleSettleOnChainMatch(activeOnChainMatch)
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-xs font-bold text-[#090A0D] hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                        >
+                          <ShieldCheck className="h-4 w-4" />
+                          {settleBusy
+                            ? "Settling On-Chain..."
+                            : "Settle On-Chain & Claim Pot"}
+                        </button>
+                      )}
+                    {settleTxSig && (
+                      <a
+                        href={explorerTxUrl(settleTxSig, "devnet")}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-4 py-2.5 font-mono text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                      >
+                        Pot Settled On-Chain <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                    <button
+                      onClick={() => void startMatch()}
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs font-bold text-[#090A0D] hover:bg-emerald-400 cursor-pointer"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      Play Rematch
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Active Position Telemetry Strip */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-white/10 bg-[#111318] p-3">
+                <div className="text-[11px] text-slate-400">Arena Equity</div>
+                <div className="mt-0.5 font-mono text-base font-bold text-white tabular-nums">
+                  ${playerEquity.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#111318] p-3">
+                <div className="text-[11px] text-slate-400">Open Position</div>
+                <div className="mt-0.5 font-mono text-base font-bold tabular-nums">
+                  {player.position ? (
+                    <span
+                      className={
+                        player.position.side === "LONG"
+                          ? "text-emerald-400"
+                          : "text-rose-400"
+                      }
+                    >
+                      {player.position.side} {player.position.leverage}x
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">FLAT</span>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#111318] p-3">
+                <div className="text-[11px] text-slate-400">Unrealized PnL</div>
+                <div
+                  className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
+                    unrealized >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {player.position
+                    ? `${unrealized >= 0 ? "+" : ""}$${unrealized.toFixed(2)} (${unrealizedRoe.toFixed(1)}%)`
+                    : "$0.00"}
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-[#111318] p-3">
+                <div className="text-[11px] text-slate-400">Max Drawdown</div>
+                <div className="mt-0.5 font-mono text-base font-bold text-amber-400 tabular-nums">
+                  {playerScore.maxDrawdownPercent.toFixed(2)}%
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Tactile Arcade Execution Panel */}
+          <aside className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-[#111318] p-4">
+            <div data-tour="controls" className="space-y-4">
+              {/* Stake Toggle */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#090A0D] p-1 border border-white/10">
+                <button
+                  onClick={() => setStakeMode("PRACTICE")}
+                  className={`rounded-lg py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    stakeMode === "PRACTICE"
+                      ? "bg-white text-[#090A0D]"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Free Practice
+                </button>
+                <button
+                  onClick={() => setStakeMode("STAKED")}
+                  className={`rounded-lg py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    stakeMode === "STAKED"
+                      ? "bg-emerald-500 text-[#090A0D]"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Staked (0.05 SOL)
+                </button>
+              </div>
+
+              {stakeMode === "STAKED" && !connected && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-200">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    Connect Solflare or Phantom (Devnet) to escrow 0.05 SOL in
+                    the on-chain Anchor match PDA.
+                  </span>
+                </div>
+              )}
+
+              {matchTxSig && (
+                <div className="space-y-2">
+                  <a
+                    href={explorerTxUrl(matchTxSig, "devnet")}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-mono text-emerald-300 hover:bg-emerald-500/15"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck className="h-4 w-4" />
+                      0.05 SOL Escrowed On-Chain
+                    </span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                  {activeMatchId !== null && (
+                    <button
+                      onClick={() => void handleCopyInvite()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      {copiedInvite ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <span>1v1 Invite Link Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-slate-300" />
+                          <span>Copy 1v1 On-Chain Invite Link</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {txError && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                  {txError}
+                </div>
+              )}
+
+              {/* Live Price Display */}
+              <div className="flex items-baseline justify-between border-b border-white/10 pb-3">
+                <div>
+                  <div className="font-mono text-xs text-slate-400">
+                    {symbol} MARK
+                  </div>
+                  <div className="font-mono text-2xl font-bold text-white tabular-nums">
+                    {currentPrice > 0
+                      ? `$${currentPrice.toFixed(market.decimals)}`
+                      : "—"}
+                  </div>
+                </div>
+                <div className="text-right font-mono text-xs">
+                  <div className="text-slate-400">Free Margin</div>
+                  <div className="font-bold text-white">
+                    ${player.balance.toFixed(0)} / $
+                    {STARTING_BALANCE.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              {/* Leverage Selector */}
+              <div>
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <span className="font-semibold text-slate-300">Leverage</span>
+                  <span className="font-mono text-amber-400 font-bold">
+                    {leverage}x
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {([2, 5, 10, 20] as LeverageOption[]).map((lev) => (
+                    <button
+                      key={lev}
+                      disabled={Boolean(player.position)}
+                      onClick={() => setLeverage(lev)}
+                      className={`rounded-lg border py-2 font-mono text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 ${
+                        leverage === lev
+                          ? "border-amber-400 bg-amber-400/15 text-amber-300"
+                          : "border-white/10 bg-[#090A0D] text-slate-300 hover:border-white/25"
+                      }`}
+                    >
+                      {lev}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Position Size Selector */}
+              <div>
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <span className="font-semibold text-slate-300">
+                    Margin Allocation
+                  </span>
+                  <span className="font-mono text-slate-400">
+                    {Math.round(sizeFraction * 100)}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[0.25, 0.5, 1].map((frac) => (
+                    <button
+                      key={frac}
+                      disabled={Boolean(player.position)}
+                      onClick={() => setSizeFraction(frac)}
+                      className={`rounded-lg border py-2 font-mono text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 ${
+                        sizeFraction === frac
+                          ? "border-white bg-white/15 text-white"
+                          : "border-white/10 bg-[#090A0D] text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {Math.round(frac * 100)}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Primary Execution Buttons */}
+              {!player.position ? (
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    disabled={phase !== "LIVE" || currentPrice <= 0}
+                    onClick={() => handleOpen("LONG")}
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl bg-emerald-500 py-4 text-sm font-black text-[#090A0D] shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <TrendingUp className="h-5 w-5" />
+                    <span>LONG {leverage}x</span>
+                    <span className="font-mono text-[10px] opacity-70">[L]</span>
+                  </button>
+                  <button
+                    disabled={phase !== "LIVE" || currentPrice <= 0}
+                    onClick={() => handleOpen("SHORT")}
+                    className="flex flex-col items-center justify-center gap-1 rounded-xl bg-rose-500 py-4 text-sm font-black text-white shadow-lg shadow-rose-500/20 hover:bg-rose-400 active:scale-[0.98] transition-all disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <TrendingDown className="h-5 w-5" />
+                    <span>SHORT {leverage}x</span>
+                    <span className="font-mono text-[10px] opacity-80">[S]</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  disabled={phase !== "LIVE"}
+                  onClick={handleClose}
+                  className={`w-full rounded-xl py-4 font-mono text-sm font-black transition-all active:scale-[0.98] cursor-pointer ${
+                    unrealized >= 0
+                      ? "bg-emerald-500 text-[#090A0D] hover:bg-emerald-400"
+                      : "bg-rose-500 text-white hover:bg-rose-400"
+                  }`}
+                >
+                  CLOSE {player.position.side} ({unrealized >= 0 ? "+" : ""}$
+                  {unrealized.toFixed(2)}) [SPACE]
+                </button>
+              )}
+            </div>
+
+            {/* Live Risk-Adjusted Score Card */}
+            <div
+              data-tour="risk-score"
+              className="rounded-xl border border-white/10 bg-[#090A0D] p-3.5 font-mono text-xs"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                  <Shield className="h-3.5 w-3.5 text-emerald-400" />
+                  Risk-Adjusted Score
+                </span>
+                <span className="text-base font-bold text-emerald-400">
+                  {playerScore.totalScore} pts
+                </span>
+              </div>
+              <div className="space-y-1 text-[11px] text-slate-400">
+                <div className="flex justify-between">
+                  <span>PnL Contribution</span>
+                  <span className="text-slate-200">
+                    {Math.round(playerScore.netPnlPercent * 100)} pts
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Drawdown Penalty</span>
+                  <span className="text-rose-400">
+                    -{Math.round(playerScore.maxDrawdownPercent * 50)} pts
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Zero-Liq Survival Bonus</span>
+                  <span className="text-emerald-400">
+                    +{playerScore.survivalBonus} pts
+                  </span>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        {/* BELOW THE FOLD: UNDER THE ARENA (Extra DeFi & Pro Features) */}
+        <div data-tour="under-arena">
+          <UnderArenaDrawer
+            activeSymbol={symbol}
+            liveMarkets={liveMarkets}
+            onSelectSymbol={handleSelectSymbol}
+            playerName={playerName}
+            opponentName={opponentName}
+            playerScore={playerScore.totalScore}
+            opponentScore={opponentScore.totalScore}
+            trades={player.trades}
+            coachReport={coachReport}
+            coachLoading={coachLoading}
+            onRequestCoach={() =>
+              void requestCoach(player, currentPrice, opponentScore.totalScore)
+            }
+            leaderboard={leaderboard}
+            leaderboardLoading={leaderboardLoading}
+            onRefreshLeaderboard={() => void refreshLeaderboard()}
+            onRegisterProfile={(handle) => void handleRegisterProfile(handle)}
+            registerBusy={registerBusy}
+            hasOnChainProfile={Boolean(myOnChainProfile)}
+            walletConnected={connected}
+            onPlaceSpectatorPick={(side, amt) =>
+              void handleSpectatorPick(side, amt)
+            }
+            spectatorPool={spectatorPool}
+            spectatorBusy={spectatorBusy}
+            onChainMatchActive={activeMatchId !== null}
+            txError={txError}
+            onChainMatches={onChainMatches}
+            matchesLoading={matchesLoading}
+            onRefreshMatches={() => void refreshMatches()}
+            onJoinLobbyMatch={(m) => void handleJoinLobbyMatch(m)}
+            onSpectateLobbyMatch={handleSpectateLobbyMatch}
+            onSettleLobbyMatch={(m) => void handleSettleOnChainMatch(m)}
+            connectedWallet={publicKey?.toBase58() ?? null}
+            settleBusy={settleBusy}
+          />
+        </div>
+      </main>
+
+      <HowToPlayModal
+        open={showGuide}
+        onClose={closeGuide}
+        onStartMatch={() => void startMatch()}
+        onStartTour={() => setShowTour(true)}
+      />
+
+      <GuidedTour
+        active={showTour}
+        onClose={() => setShowTour(false)}
+        onFinishAndPlay={() => void startMatch()}
+      />
+    </div>
+  );
+}
