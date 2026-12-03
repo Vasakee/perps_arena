@@ -946,6 +946,27 @@ export function PerpsArenaApp() {
           </div>
         )}
 
+        {/* Mobile Market Switcher (visible < md) */}
+        <div className="mb-3 grid grid-cols-4 gap-1.5 rounded-xl border border-white/10 bg-[#111318] p-1 md:hidden">
+          {(Object.keys(MARKETS) as MarketSymbol[]).map((sym) => {
+            const active = sym === symbol;
+            return (
+              <button
+                key={sym}
+                disabled={phase === "LIVE"}
+                onClick={() => handleSelectSymbol(sym)}
+                className={`rounded-lg py-1.5 font-mono text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                  active
+                    ? "bg-white text-[#090A0D]"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {MARKETS[sym].base}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Mode Bar & Match Status */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -1032,28 +1053,28 @@ export function PerpsArenaApp() {
               data-tour="race-bar"
               className="rounded-xl border border-white/10 bg-[#111318] p-3.5"
             >
-              <div className="flex items-center justify-between text-xs font-mono mb-2">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  <span className="font-bold text-white">{playerName}</span>
-                  <span className="text-emerald-400 font-bold">
+              <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs font-mono mb-2">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                  <span className="truncate font-bold text-white">{playerName}</span>
+                  <span className="shrink-0 text-emerald-400 font-bold">
                     {playerScore.totalScore} pts
                   </span>
-                  <span className="text-slate-400">
+                  <span className="hidden sm:inline text-slate-400">
                     ({playerScore.netPnlPercent >= 0 ? "+" : ""}
                     {playerScore.netPnlPercent.toFixed(2)}%)
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-400">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <span className="hidden sm:inline text-slate-400">
                     ({opponentScore.netPnlPercent >= 0 ? "+" : ""}
                     {opponentScore.netPnlPercent.toFixed(2)}%)
                   </span>
-                  <span className="text-rose-400 font-bold">
+                  <span className="shrink-0 text-rose-400 font-bold">
                     {opponentScore.totalScore} pts
                   </span>
-                  <span className="font-bold text-white">{opponentName}</span>
-                  <span className="h-2 w-2 rounded-full bg-rose-400" />
+                  <span className="truncate font-bold text-white">{opponentName}</span>
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-rose-400" />
                 </div>
               </div>
               <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-white/10">

@@ -60,7 +60,7 @@ export function HowToPlayModal({
       aria-modal="true"
       aria-labelledby="how-to-play-title"
     >
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-white/15 bg-[#111318] shadow-2xl">
+      <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#111318] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 bg-[#0B0D12] px-6 py-4">
           <div className="flex items-center gap-3">
