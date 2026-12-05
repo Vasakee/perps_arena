@@ -317,6 +317,43 @@ pub mod perps_arena {
         });
         Ok(())
     }
+
+    /// Player A can cancel an Open (unjoined) match with zero spectator bets and reclaim their stake.
+    pub fn cancel_match(ctx: Context<CancelMatch>, _match_id: u64) -> Result<()> {
+        let match_escrow = &mut ctx.accounts.match_escrow;
+        require!(
+            match_escrow.status == MatchStatus::Open,
+            ArenaError::MatchNotOpen
+        );
+        let pool = &ctx.accounts.spectator_pool;
+        require!(
+            pool.total_a == 0 && pool.total_b == 0,
+            ArenaError::CannotCancelWithSpectatorBets
+        );
+
+        let refund = match_escrow.stake_lamports;
+        **match_escrow.to_account_info().try_borrow_mut_lamports()? = match_escrow
+            .to_account_info()
+            .lamports()
+            .checked_sub(refund)
+            .ok_or(ArenaError::MathOverflow)?;
+        **ctx.accounts.player_a.to_account_info().try_borrow_mut_lamports()? = ctx
+            .accounts
+            .player_a
+            .to_account_info()
+            .lamports()
+            .checked_add(refund)
+            .ok_or(ArenaError::MathOverflow)?;
+
+        match_escrow.status = MatchStatus::Cancelled;
+
+        emit!(MatchCancelled {
+            match_id: match_escrow.match_id,
+            player_a: match_escrow.player_a,
+            refund,
+        });
+        Ok(())
+    }
 }
 
 // ============================================================================
@@ -459,6 +496,25 @@ pub struct ClaimSpectatorWinnings<'info> {
     pub spectator_ticket: Account<'info, SpectatorTicket>,
 }
 
+#[derive(Accounts)]
+#[instruction(match_id: u64)]
+pub struct CancelMatch<'info> {
+    #[account(mut)]
+    pub player_a: Signer<'info>,
+    #[account(
+        mut,
+        has_one = player_a @ ArenaError::Unauthorized,
+        seeds = [b"match", match_id.to_le_bytes().as_ref()],
+        bump = match_escrow.bump
+    )]
+    pub match_escrow: Account<'info, MatchEscrow>,
+    #[account(
+        seeds = [b"spectator", match_id.to_le_bytes().as_ref()],
+        bump = spectator_pool.bump
+    )]
+    pub spectator_pool: Account<'info, SpectatorPool>,
+}
+
 // ============================================================================
 // State
 // ============================================================================
@@ -572,6 +628,13 @@ pub struct SpectatorClaimed {
     pub payout: u64,
 }
 
+#[event]
+pub struct MatchCancelled {
+    pub match_id: u64,
+    pub player_a: Pubkey,
+    pub refund: u64,
+}
+
 #[error_code]
 pub enum ArenaError {
     #[msg("Username must be 1 to 24 characters.")]
@@ -582,6 +645,8 @@ pub enum ArenaError {
     InvalidStake,
     #[msg("Match is not open for joining.")]
     MatchNotOpen,
+    #[msg("Cannot cancel a match that already has spectator bets.")]
+    CannotCancelWithSpectatorBets,
     #[msg("Cannot join your own match.")]
     CannotJoinOwnMatch,
     #[msg("Match is not active.")]

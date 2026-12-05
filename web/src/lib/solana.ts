@@ -23,6 +23,7 @@ const DISC = {
   join_match: Uint8Array.from([244, 8, 47, 130, 192, 59, 179, 44]),
   place_spectator_bet: Uint8Array.from([55, 208, 18, 231, 14, 163, 75, 83]),
   settle_match: Uint8Array.from([71, 124, 117, 96, 191, 217, 116, 24]),
+  cancel_match: Uint8Array.from([142, 136, 247, 45, 92, 112, 180, 83]),
   claim_spectator_winnings: Uint8Array.from([
     133, 219, 38, 53, 215, 4, 146, 8,
   ]),
@@ -152,6 +153,28 @@ export function buildJoinMatchIx(
       { pubkey: playerB, isSigner: true, isWritable: true },
       { pubkey: matchEscrow, isSigner: false, isWritable: true },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ],
+    data,
+  });
+}
+
+export function buildCancelMatchIx(
+  playerA: PublicKey,
+  matchId: bigint
+): TransactionInstruction {
+  const [matchEscrow] = deriveMatchEscrowPda(matchId);
+  const [spectatorPool] = deriveSpectatorPoolPda(matchId);
+  const data = Buffer.concat([
+    Buffer.from(DISC.cancel_match),
+    encodeU64LE(matchId),
+  ]);
+
+  return new TransactionInstruction({
+    programId: PERPS_ARENA_PROGRAM_ID,
+    keys: [
+      { pubkey: playerA, isSigner: true, isWritable: true },
+      { pubkey: matchEscrow, isSigner: false, isWritable: true },
+      { pubkey: spectatorPool, isSigner: false, isWritable: false },
     ],
     data,
   });

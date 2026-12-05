@@ -87,6 +87,7 @@ interface UnderArenaDrawerProps {
   onJoinLobbyMatch: (match: OnChainMatch) => void;
   onSpectateLobbyMatch: (match: OnChainMatch) => void;
   onSettleLobbyMatch: (match: OnChainMatch) => void;
+  onCancelLobbyMatch: (match: OnChainMatch) => void;
   connectedWallet: string | null;
   settleBusy?: boolean;
 }
@@ -131,6 +132,7 @@ export function UnderArenaDrawer({
   onJoinLobbyMatch,
   onSpectateLobbyMatch,
   onSettleLobbyMatch,
+  onCancelLobbyMatch,
   connectedWallet,
   settleBusy = false,
 }: UnderArenaDrawerProps) {
@@ -352,6 +354,15 @@ export function UnderArenaDrawer({
                                   className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-[#090A0D] hover:bg-emerald-400 cursor-pointer"
                                 >
                                   Join ({m.stakeSol} SOL)
+                                </button>
+                              )}
+                              {m.status === "Open" && isPlayerA && (
+                                <button
+                                  disabled={settleBusy}
+                                  onClick={() => onCancelLobbyMatch(m)}
+                                  className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50 cursor-pointer"
+                                >
+                                  Cancel &amp; Refund
                                 </button>
                               )}
                               {(m.status === "Open" ||

@@ -48,6 +48,7 @@ import {
 } from "@/lib/perp-engine";
 import {
   OnChainMatch,
+  buildCancelMatchIx,
   buildCreateMatchIx,
   buildInitProfileIx,
   buildJoinMatchIx,
@@ -803,6 +804,38 @@ export function PerpsArenaApp() {
     }
   };
 
+  const handleCancelOnChainMatch = async (m: OnChainMatch) => {
+    setTxError(null);
+    if (!connected || !publicKey) {
+      setTxError("Connect Player A's wallet to cancel and reclaim your SOL.");
+      return;
+    }
+    setSettleBusy(true);
+    try {
+      const ix = buildCancelMatchIx(publicKey, m.matchId);
+      await sendAndConfirmArenaTx(
+        connection,
+        publicKey,
+        sendTransaction,
+        ix,
+        0.002
+      );
+      if (activeMatchId === m.matchId) {
+        setActiveMatchId(null);
+        setMatchTxSig(null);
+      }
+      await refreshMatches();
+    } catch (err) {
+      setTxError(
+        err instanceof Error
+          ? err.message
+          : "Could not cancel match (only Open matches with 0 spectator bets can be refunded)."
+      );
+    } finally {
+      setSettleBusy(false);
+    }
+  };
+
   const activeOnChainMatch = useMemo(() => {
     if (activeMatchId === null) return null;
     return onChainMatches.find((m) => m.matchId === activeMatchId) ?? null;
@@ -1402,7 +1435,7 @@ export function PerpsArenaApp() {
                   >
                     <TrendingUp className="h-5 w-5" />
                     <span>LONG {leverage}x</span>
-                    <span className="font-mono text-[10px] opacity-70">[L]</span>
+                    <span className="hidden sm:inline font-mono text-[10px] opacity-70">[L]</span>
                   </button>
                   <button
                     disabled={phase !== "LIVE" || currentPrice <= 0}
@@ -1411,7 +1444,7 @@ export function PerpsArenaApp() {
                   >
                     <TrendingDown className="h-5 w-5" />
                     <span>SHORT {leverage}x</span>
-                    <span className="font-mono text-[10px] opacity-80">[S]</span>
+                    <span className="hidden sm:inline font-mono text-[10px] opacity-80">[S]</span>
                   </button>
                 </div>
               ) : (
@@ -1425,7 +1458,8 @@ export function PerpsArenaApp() {
                   }`}
                 >
                   CLOSE {player.position.side} ({unrealized >= 0 ? "+" : ""}$
-                  {unrealized.toFixed(2)}) [SPACE]
+                  {unrealized.toFixed(2)}){" "}
+                  <span className="hidden sm:inline opacity-75">[SPACE]</span>
                 </button>
               )}
             </div>
@@ -1504,6 +1538,7 @@ export function PerpsArenaApp() {
             onJoinLobbyMatch={(m) => void handleJoinLobbyMatch(m)}
             onSpectateLobbyMatch={handleSpectateLobbyMatch}
             onSettleLobbyMatch={(m) => void handleSettleOnChainMatch(m)}
+            onCancelLobbyMatch={(m) => void handleCancelOnChainMatch(m)}
             connectedWallet={publicKey?.toBase58() ?? null}
             settleBusy={settleBusy}
           />
