@@ -1,0 +1,19 @@
+1
+00:00:00,300 --> 00:00:11,240
+Welcome to the Perps Arena technical walkthrough. Our architecture pairs a Next.js 16 TypeScript client with a custom Rust Anchor program deployed live on Solana Devnet.
+
+2
+00:00:11,640 --> 00:00:32,470
+In anchor/programs/perps_arena/src/lib.rs, 7 instructions manage 4 PDAs with strict on-chain guards: no self-join, cancel_match blocked if spectator bets exist, and u128 overflow-safe payouts.
+
+3
+00:00:32,870 --> 00:00:54,060
+In web/src/lib/solana.ts, raw Anchor instructions use exact 8-byte discriminators and native browser DataView decoding, plus pre-flight balance checks and simulateTransaction before wallet signing.
+
+4
+00:00:54,460 --> 00:01:15,630
+In web/src/lib/perp-engine.ts, positions enforce 0.05% taker fees and dynamic 2x–20x liquidation prices. Arena Score = (Net PnL % × 100) − (Max Drawdown % × 50) + 25 Survival − 75 per Liquidation.
+
+5
+00:01:16,030 --> 00:01:35,280
+Full source is public on GitHub and executable on Solana Devnet (9jWzcHiJ...xoSGLuC). On Mainnet, settlement authority swaps to a server-authoritative verifier. Explore the code and join Perps Arena today!

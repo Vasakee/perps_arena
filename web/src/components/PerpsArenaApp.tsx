@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import {
+  WalletMultiButton,
+  useWalletModal,
+} from "@solana/wallet-adapter-react-ui";
 import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import {
   AlertTriangle,
@@ -83,6 +86,7 @@ const MATCH_DURATION_SEC = 180; // 3-minute esports round
 export function PerpsArenaApp() {
   const { connection } = useConnection();
   const { publicKey, connected, sendTransaction } = useWallet();
+  const { setVisible: setWalletModalVisible } = useWalletModal();
 
   // Real live perpetuals market state (zero hardcoded prices or funding rates)
   const [symbol, setSymbol] = useState<MarketSymbol>("SOL-PERP");
@@ -171,12 +175,14 @@ export function PerpsArenaApp() {
   const [clientSessionId, setClientSessionId] = useState<string>("guest-local");
   const [copiedRoomLink, setCopiedRoomLink] = useState<boolean>(false);
   const lastRoomStatusRef = useRef<string | null>(null);
+  const opponentLeftNotifiedRef = useRef<boolean>(false);
   const [remoteOpponent, setRemoteOpponent] = useState<{
     id: string;
     name: string;
     score: number;
     netPnlPercent: number;
     positionLabel: string;
+    updatedAt?: number;
   } | null>(null);
 
   // Under-the-Arena state (real on-chain pool starts at 0.00 SOL)
@@ -525,12 +531,66 @@ export function PerpsArenaApp() {
     };
   }, [remoteOpponent, ghostOpponentScore]);
 
-  // 8. Real-time 1v1 human multiplayer room sync + Accept/Decline notifications
+  // 8. Real-time 1v1 human multiplayer room sync + Accept/Decline/Leave notifications
   const myRoomPlayerId = publicKey?.toBase58() ?? clientSessionId;
+
+  const notifyRoomLeave = useCallback(
+    (targetRoomId: string | null) => {
+      if (!targetRoomId) return;
+      const payload = JSON.stringify({
+        asset: symbol,
+        action: "leave",
+        player: {
+          id: myRoomPlayerId,
+          name: playerName,
+          score: playerScore.totalScore,
+          netPnlPercent: playerScore.netPnlPercent,
+          positionLabel: "FLAT",
+          liquidations: player.liquidations,
+        },
+      });
+      try {
+        if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+          const blob = new Blob([payload], { type: "application/json" });
+          navigator.sendBeacon(
+            `/api/rooms/${encodeURIComponent(targetRoomId)}`,
+            blob
+          );
+          return;
+        }
+      } catch {
+        // fallback to fetch
+      }
+      void fetch(`/api/rooms/${encodeURIComponent(targetRoomId)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      });
+    },
+    [
+      symbol,
+      myRoomPlayerId,
+      playerName,
+      playerScore.totalScore,
+      playerScore.netPnlPercent,
+      player.liquidations,
+    ]
+  );
+
+  // Notify opponent if this user closes/refreshes their browser tab during a 1v1 room
+  useEffect(() => {
+    if (!roomId) return;
+    const onBeforeUnload = () => notifyRoomLeave(roomId);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [roomId, notifyRoomLeave]);
+
   useEffect(() => {
     if (!roomId) {
       setRemoteOpponent(null);
       lastRoomStatusRef.current = null;
+      opponentLeftNotifiedRef.current = false;
       return;
     }
     let active = true;
@@ -559,9 +619,10 @@ export function PerpsArenaApp() {
         if (!res.ok || !active) return;
         const data = (await res.json()) as {
           room?: {
-            status: "WAITING" | "ACCEPTED" | "DECLINED";
+            status: "WAITING" | "ACCEPTED" | "DECLINED" | "LEFT";
             startedAt: number | null;
             respondedBy: string | null;
+            leftBy: string | null;
             players: Record<
               string,
               {
@@ -570,6 +631,7 @@ export function PerpsArenaApp() {
                 score: number;
                 netPnlPercent: number;
                 positionLabel: string;
+                updatedAt: number;
               }
             >;
           };
@@ -603,6 +665,18 @@ export function PerpsArenaApp() {
               `${rm.respondedBy || "Opponent"} declined your 1v1 challenge.`
             );
             return;
+          } else if (
+            rm.status === "LEFT" &&
+            rm.leftBy &&
+            rm.leftBy !== playerName &&
+            !opponentLeftNotifiedRef.current
+          ) {
+            opponentLeftNotifiedRef.current = true;
+            sfx.closeLoss(muted);
+            pushToast(
+              "danger",
+              `${rm.leftBy} has left the 1v1 match.`
+            );
           }
         }
 
@@ -612,6 +686,16 @@ export function PerpsArenaApp() {
         );
         if (other) {
           setRemoteOpponent(other);
+          // Heartbeat timeout check: if opponent stops pinging for > 8s during LIVE match
+          if (
+            phase === "LIVE" &&
+            !opponentLeftNotifiedRef.current &&
+            Date.now() - other.updatedAt > 8000
+          ) {
+            opponentLeftNotifiedRef.current = true;
+            sfx.closeLoss(muted);
+            pushToast("danger", `${other.name} disconnected from the match.`);
+          }
         }
       } catch {
         // ignore transient sync errors
@@ -1482,7 +1566,10 @@ export function PerpsArenaApp() {
               </button>
             ) : (
               <button
-                onClick={() => setSecondsLeft(0)}
+                onClick={() => {
+                  if (roomId) notifyRoomLeave(roomId);
+                  setSecondsLeft(0);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 cursor-pointer"
               >
                 Finish Early
@@ -1668,6 +1755,42 @@ export function PerpsArenaApp() {
                     {playerScore.maxDrawdownPercent.toFixed(1)}% · Liquidations:{" "}
                     {player.liquidations}
                   </p>
+
+                  {/* Publish Score On-Chain CTA */}
+                  {!connected ? (
+                    <div className="mt-4 flex flex-col items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+                      <p className="text-xs text-emerald-100">
+                        Connect your Solana wallet to publish your profile &amp;
+                        score on-chain!
+                      </p>
+                      <button
+                        onClick={() => setWalletModalVisible(true)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-bold text-[#090A0D] hover:bg-slate-200 cursor-pointer"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                        Connect Wallet to Publish On-Chain
+                      </button>
+                    </div>
+                  ) : !myOnChainProfile ? (
+                    <div className="mt-4 flex flex-col items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+                      <p className="text-xs text-emerald-100">
+                        Wallet connected! Publish{" "}
+                        <strong className="text-white">{playerName}</strong> to
+                        the Solana Devnet Leaderboard.
+                      </p>
+                      <button
+                        disabled={registerBusy}
+                        onClick={() => void handleRegisterProfile(playerName)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-4 py-2 text-xs font-bold text-[#090A0D] hover:bg-emerald-300 disabled:opacity-50 cursor-pointer"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        {registerBusy
+                          ? "Publishing On-Chain..."
+                          : `Publish "${playerName}" On-Chain`}
+                      </button>
+                    </div>
+                  ) : null}
+
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                     {activeOnChainMatch &&
                       activeOnChainMatch.status === "Active" &&

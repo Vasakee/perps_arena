@@ -1,0 +1,55 @@
+1
+00:00:00,300 --> 00:00:10,240
+95% of Solana wallet users never touch perpetuals because order books and liquidation math feel intimidating, while prediction markets often take days to resolve.
+
+2
+00:00:10,560 --> 00:00:18,410
+Meet Perps Arena: a 3-minute head-to-head perpetuals esports game and live spectator prediction market built on Solana.
+
+3
+00:00:18,730 --> 00:00:27,440
+New players enter their callsign, meet VEX our arena coach, and can take a 5-step interactive tour before jumping straight into live action.
+
+4
+00:00:27,760 --> 00:00:36,210
+Let's jump into a 3-minute Quick Match powered by 100% real-time perpetuals WebSocket feeds, with zero simulated prices.
+
+5
+00:00:36,530 --> 00:00:46,680
+Choose your leverage and margin, then click Long or Short. Your white entry line and pulsing red liquidation line appear right on the live chart.
+
+6
+00:00:47,000 --> 00:00:58,260
+Closing your position plots entry and exit markers on the curve. Switching to 20x Short tightens the red liquidation line, rewarding risk discipline over reckless gambling.
+
+7
+00:00:58,580 --> 00:01:08,560
+At the buzzer, our Risk-Adjusted Arena Score combines net profit, drawdown control, and a +25 survival bonus for zero liquidations.
+
+8
+00:01:08,880 --> 00:01:21,260
+Want to challenge a friend? Click Invite Friend for a live 1v1 room link. The timer stays paused until they accept, with real-time Accept or Decline alerts.
+
+9
+00:01:21,580 --> 00:01:33,960
+Underneath the game sits the real Solana layer. In the Live Devnet Lobby, players can join 0.05 SOL match escrows, settle winners, or cancel and refund unjoined matches.
+
+10
+00:01:34,280 --> 00:01:42,220
+In the On-Chain Leaderboard, only real players decoded directly from Solana Devnet PlayerProfile PDAs appear — zero placeholders.
+
+11
+00:01:42,540 --> 00:01:52,070
+Live Perps Pulse streams real mark prices, 24h change, hourly funding rates, and open interest across SOL, BTC, ETH, and WIF.
+
+12
+00:01:52,390 --> 00:02:00,600
+Spectator Predictions lets viewers bet Devnet SOL on who wins an active round and claim proportional payouts on-chain once the match settles.
+
+13
+00:02:00,920 --> 00:02:08,770
+And VEX, our AI Match Coach, grades your actual trades with clear leverage and drawdown feedback alongside your full session trade tape.
+
+14
+00:02:09,090 --> 00:02:20,150
+All 7 Anchor smart contract instructions are live and verifiable on Solana Devnet. Join Perps Arena today, challenge your friends, and don't be left behind!

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-export type RoomStatus = "WAITING" | "ACCEPTED" | "DECLINED";
+export type RoomStatus = "WAITING" | "ACCEPTED" | "DECLINED" | "LEFT";
 
 export interface RoomPlayerSnapshot {
   id: string;
@@ -20,6 +20,7 @@ export interface ArenaRoomState {
   status: RoomStatus;
   startedAt: number | null;
   respondedBy: string | null;
+  leftBy: string | null;
   players: Record<string, RoomPlayerSnapshot>;
   updatedAt: number;
 }
@@ -62,7 +63,7 @@ export async function POST(
   try {
     const body = (await req.json()) as {
       asset?: string;
-      action?: "create" | "accept" | "decline" | "sync";
+      action?: "create" | "accept" | "decline" | "leave" | "sync";
       player: Omit<RoomPlayerSnapshot, "updatedAt">;
     };
 
@@ -78,6 +79,7 @@ export async function POST(
         status: "WAITING",
         startedAt: null,
         respondedBy: null,
+        leftBy: null,
         players: {},
         updatedAt: now,
       };
@@ -95,10 +97,13 @@ export async function POST(
     } else if (body.action === "decline") {
       room.status = "DECLINED";
       room.respondedBy = body.player.name;
+    } else if (body.action === "leave") {
+      room.status = "LEFT";
+      room.leftBy = body.player.name;
     }
 
-    // Only register challenger in players map when not declining
-    if (body.action !== "decline") {
+    // Only register/update player snapshot when not declining or leaving
+    if (body.action !== "decline" && body.action !== "leave") {
       room.players[body.player.id] = {
         ...body.player,
         updatedAt: now,
