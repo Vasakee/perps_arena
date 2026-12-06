@@ -68,9 +68,11 @@ export function HowToPlayModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 bg-[#0B0D12] px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
-              <Swords className="h-5 w-5" />
-            </div>
+            <img
+              src="/mascot-vex.svg"
+              alt="VEX Arena Mascot"
+              className="h-11 w-11 rounded-xl border border-emerald-500/40 shadow-md shadow-emerald-500/15"
+            />
             <div>
               <h2
                 id="how-to-play-title"
@@ -79,7 +81,7 @@ export function HowToPlayModal({
                 How to Play Perps Arena
               </h2>
               <p className="text-xs text-slate-400">
-                Learn perpetual trading in 60 seconds — free practice or Solana Devnet stakes
+                Meet <strong className="text-emerald-400">VEX</strong> — your Arena Coach. Master perps in 60 seconds.
               </p>
             </div>
           </div>

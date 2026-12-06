@@ -1549,7 +1549,12 @@ export function PerpsArenaApp() {
 
               {phase === "IDLE" && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-[#090A0D]/75 backdrop-blur-sm p-6 text-center">
-                  <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 font-mono text-xs text-emerald-300">
+                  <img
+                    src="/mascot-vex.svg"
+                    alt="VEX — Perps Arena Mascot"
+                    className="mb-2.5 h-14 w-14 rounded-2xl border border-emerald-500/40 shadow-lg shadow-emerald-500/20"
+                  />
+                  <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 font-mono text-xs text-emerald-300">
                     <Zap className="h-3.5 w-3.5" />
                     {currentPrice > 0
                       ? `LIVE ${symbol} @ $${currentPrice.toFixed(market.decimals)}`

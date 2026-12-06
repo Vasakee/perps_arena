@@ -830,9 +830,21 @@ export function UnderArenaDrawer({
           <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
             <div>
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-white">
-                  AI Execution & Risk Coach
-                </h3>
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src="/mascot-vex.svg"
+                    alt="VEX AI Coach"
+                    className="h-9 w-9 rounded-xl border border-emerald-500/40"
+                  />
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">
+                      VEX · AI Execution &amp; Risk Coach
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Instant post-match leverage &amp; drawdown review
+                    </p>
+                  </div>
+                </div>
                 <button
                   onClick={onRequestCoach}
                   disabled={coachLoading}
