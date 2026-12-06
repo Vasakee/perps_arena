@@ -241,22 +241,40 @@ export function PerpsArenaApp() {
       if (savedName) setCustomName(savedName);
 
       const params = new URLSearchParams(window.location.search);
-      const matchParam = params.get("match");
-      const roomParam = params.get("room");
+      const matchParam = params.get("m") || params.get("match");
+      const roomParam = params.get("r") || params.get("room");
       const assetParam = params.get("asset") as MarketSymbol | null;
       const hostParam = params.get("host");
       if (matchParam && /^\d+$/.test(matchParam)) {
         const validAsset: MarketSymbol =
           assetParam && assetParam in MARKETS ? assetParam : "SOL-PERP";
+        const rId = `match-${matchParam}`;
         setIncomingChallenge({
           matchId: BigInt(matchParam),
-          roomId: `match-${matchParam}`,
+          roomId: rId,
           asset: validAsset,
           host: hostParam || "Challenger",
           staked: true,
         });
         setSymbol(validAsset);
         setStakeMode("STAKED");
+        // Hydrate real hostName & asset from room API for ultra-short /m/<id> links
+        void fetch(`/api/rooms/${encodeURIComponent(rId)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (!d?.room) return;
+            const sym =
+              d.room.asset in MARKETS
+                ? (d.room.asset as MarketSymbol)
+                : validAsset;
+            setSymbol(sym);
+            setIncomingChallenge((prev) =>
+              prev
+                ? { ...prev, host: d.room.hostName || prev.host, asset: sym }
+                : prev
+            );
+          })
+          .catch(() => {});
       } else if (roomParam) {
         const validAsset: MarketSymbol =
           assetParam && assetParam in MARKETS ? assetParam : "SOL-PERP";
@@ -268,6 +286,23 @@ export function PerpsArenaApp() {
           staked: false,
         });
         setSymbol(validAsset);
+        // Hydrate real hostName & asset from room API for ultra-short /r/<code> links
+        void fetch(`/api/rooms/${encodeURIComponent(roomParam)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (!d?.room) return;
+            const sym =
+              d.room.asset in MARKETS
+                ? (d.room.asset as MarketSymbol)
+                : validAsset;
+            setSymbol(sym);
+            setIncomingChallenge((prev) =>
+              prev
+                ? { ...prev, host: d.room.hostName || prev.host, asset: sym }
+                : prev
+            );
+          })
+          .catch(() => {});
       }
       const seen = window.localStorage.getItem("perps-arena-seen-guide");
       if (!seen && !matchParam && !roomParam) {
@@ -724,14 +759,19 @@ export function PerpsArenaApp() {
   ]);
 
   const handleCreateFree1v1Room = async () => {
-    const newId = `ARENA-${Math.floor(1000 + Math.random() * 9000)}`;
-    setRoomId(newId);
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "";
+    for (let i = 0; i < 5; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setRoomId(code);
     setIsRoomHost(true);
     lastRoomStatusRef.current = "WAITING";
+    opponentLeftNotifiedRef.current = false;
     setPhase("WAITING");
 
     // Initialize room on server immediately
-    void fetch(`/api/rooms/${encodeURIComponent(newId)}`, {
+    void fetch(`/api/rooms/${encodeURIComponent(code)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -748,25 +788,17 @@ export function PerpsArenaApp() {
       }),
     });
 
-    const url = new URL(window.location.href);
-    url.searchParams.delete("match");
-    url.searchParams.set("room", newId);
-    url.searchParams.set("asset", symbol);
-    url.searchParams.set("host", playerName);
-    window.history.replaceState({}, "", url.toString());
+    const shortUrl = `${window.location.origin}/r/${code}`;
     try {
-      await navigator.clipboard.writeText(url.toString());
+      await navigator.clipboard.writeText(shortUrl);
       setCopiedRoomLink(true);
       pushToast(
         "info",
-        `1v1 invite link copied (${newId}). Match will start as soon as your opponent accepts!`
+        `Short invite copied: ${shortUrl} — match starts when your opponent accepts!`
       );
       setTimeout(() => setCopiedRoomLink(false), 2500);
     } catch {
-      pushToast(
-        "info",
-        `1v1 room ${newId} created. Waiting for opponent to accept.`
-      );
+      pushToast("info", `1v1 room ${code} created. Share ${shortUrl}`);
     }
   };
 
@@ -952,13 +984,11 @@ export function PerpsArenaApp() {
 
   const handleCopyInvite = async () => {
     if (activeMatchId === null) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("match", activeMatchId.toString());
-    url.searchParams.set("asset", symbol);
-    url.searchParams.set("host", playerName);
+    const shortUrl = `${window.location.origin}/m/${activeMatchId.toString()}`;
     try {
-      await navigator.clipboard.writeText(url.toString());
+      await navigator.clipboard.writeText(shortUrl);
       setCopiedInvite(true);
+      pushToast("info", `Short invite copied: ${shortUrl}`);
       setTimeout(() => setCopiedInvite(false), 2000);
     } catch {
       // ignore
@@ -1707,9 +1737,9 @@ export function PerpsArenaApp() {
                         if (activeMatchId !== null) {
                           void handleCopyInvite();
                         } else if (roomId) {
-                          const url = new URL(window.location.href);
-                          void navigator.clipboard.writeText(url.toString());
-                          pushToast("info", "1v1 invite link copied!");
+                          const shortUrl = `${window.location.origin}/r/${roomId}`;
+                          void navigator.clipboard.writeText(shortUrl);
+                          pushToast("info", `Short invite copied: ${shortUrl}`);
                         }
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-[#090A0D] hover:bg-emerald-400 cursor-pointer"
