@@ -92,6 +92,10 @@ export function PerpsArenaApp() {
   const [ticks, setTicks] = useState<PriceTick[]>([]);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
 
+  // Player callsign (persisted in localStorage; overridden by on-chain handle if registered)
+  const [customName, setCustomName] = useState<string>("");
+  const [editingName, setEditingName] = useState<boolean>(false);
+
   // Onboarding & audio UI
   const [showGuide, setShowGuide] = useState<boolean>(false);
   const [showTour, setShowTour] = useState<boolean>(false);
@@ -208,9 +212,11 @@ export function PerpsArenaApp() {
   const streak = myOnChainProfile?.streak ?? 0;
   const playerName =
     myOnChainProfile?.handle ??
-    (connected && publicKey
-      ? shortenAddress(publicKey.toBase58(), 4)
-      : "YOU (Guest)");
+    (customName.trim()
+      ? customName.trim()
+      : connected && publicKey
+        ? shortenAddress(publicKey.toBase58(), 4)
+        : "Rookie");
   const opponentName = remoteOpponent
     ? `${remoteOpponent.name} (${remoteOpponent.positionLabel})`
     : gameMode === "DAILY_CHALLENGE"
@@ -222,10 +228,13 @@ export function PerpsArenaApp() {
   const symbolRef = useRef<MarketSymbol>(symbol);
   symbolRef.current = symbol;
 
-  // 1. Check URL for incoming 1v1 challenge / room link & first-visit guide
+  // 1. Check URL for incoming 1v1 challenge / room link, saved callsign & first-visit guide
   useEffect(() => {
     setClientSessionId(`p-${Math.random().toString(36).slice(2, 8)}`);
     try {
+      const savedName = window.localStorage.getItem("perps-arena-callsign");
+      if (savedName) setCustomName(savedName);
+
       const params = new URLSearchParams(window.location.search);
       const matchParam = params.get("match");
       const roomParam = params.get("room");
@@ -263,6 +272,16 @@ export function PerpsArenaApp() {
       // ignore
     }
   }, []);
+
+  const updateCustomName = (val: string) => {
+    const cleaned = val.slice(0, 20);
+    setCustomName(cleaned);
+    try {
+      window.localStorage.setItem("perps-arena-callsign", cleaned);
+    } catch {
+      // ignore
+    }
+  };
 
   const closeGuide = () => {
     setShowGuide(false);
@@ -1262,6 +1281,41 @@ export function PerpsArenaApp() {
               <span className="hidden sm:inline">Guide</span>
             </button>
             <div className="hidden sm:flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#111318] px-3 py-1.5 font-mono text-xs">
+              {editingName && !myOnChainProfile ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setEditingName(false);
+                  }}
+                >
+                  <input
+                    autoFocus
+                    type="text"
+                    maxLength={20}
+                    value={customName}
+                    onChange={(e) => updateCustomName(e.target.value)}
+                    onBlur={() => setEditingName(false)}
+                    placeholder="Your callsign..."
+                    className="w-24 bg-transparent text-xs font-bold text-white outline-none border-b border-emerald-400"
+                  />
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  title={
+                    myOnChainProfile
+                      ? "On-chain registered handle"
+                      : "Click to set your Arena callsign"
+                  }
+                  onClick={() => {
+                    if (!myOnChainProfile) setEditingName(true);
+                  }}
+                  className="font-bold text-white hover:text-emerald-300 transition-colors cursor-pointer"
+                >
+                  {playerName}
+                </button>
+              )}
+              <span className="text-slate-600">|</span>
               <span className="text-amber-400 font-bold">{rankTier.name}</span>
               <span className="text-slate-600">|</span>
               <span className="text-white">{elo} ELO</span>
@@ -1503,17 +1557,31 @@ export function PerpsArenaApp() {
                       : "CONNECTING TO LIVE PERPS FEED..."}
                   </div>
                   <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                    Ready to Enter the Arena?
+                    {customName.trim() || myOnChainProfile
+                      ? `Ready, ${playerName}?`
+                      : "Ready to Enter the Arena?"}
                   </h1>
                   <p className="mt-2 max-w-md text-xs sm:text-sm text-slate-300">
                     Trade 100% real-time {symbol} price ticks with $10,000 arena
                     margin. Outscore {opponentName} in 3 minutes while
                     protecting your drawdown.
                   </p>
+                  {!myOnChainProfile && (
+                    <div className="mt-4 flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={20}
+                        value={customName}
+                        onChange={(e) => updateCustomName(e.target.value)}
+                        placeholder="Enter your player name..."
+                        className="h-10 w-56 rounded-xl border border-white/20 bg-[#111318]/90 px-3.5 text-center font-mono text-xs font-semibold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
                   <button
                     disabled={txBusy || currentPrice <= 0}
                     onClick={() => void startMatch()}
-                    className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-6 py-3 text-sm font-bold text-[#090A0D] shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 transition-all cursor-pointer disabled:opacity-50"
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-6 py-3 text-sm font-bold text-[#090A0D] shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 transition-all cursor-pointer disabled:opacity-50"
                   >
                     <Play className="h-4 w-4 fill-current" />
                     {stakeMode === "STAKED"
@@ -1582,8 +1650,10 @@ export function PerpsArenaApp() {
                       : "DEFEAT · +40 XP"}
                   </span>
                   <h2 className="mt-2 text-2xl font-bold text-white">
-                    Final Score: {playerScore.totalScore} vs{" "}
-                    {opponentScore.totalScore}
+                    {playerScore.totalScore >= opponentScore.totalScore
+                      ? `Well played, ${playerName}!`
+                      : `Tough round, ${playerName}`}{" "}
+                    ({playerScore.totalScore} vs {opponentScore.totalScore})
                   </h2>
                   <p className="mt-1 font-mono text-xs text-slate-300">
                     Net PnL: {playerScore.netPnlUsd >= 0 ? "+" : ""}$
@@ -1928,6 +1998,7 @@ export function PerpsArenaApp() {
             leaderboardLoading={leaderboardLoading}
             onRefreshLeaderboard={() => void refreshLeaderboard()}
             onRegisterProfile={(handle) => void handleRegisterProfile(handle)}
+            defaultHandle={customName}
             registerBusy={registerBusy}
             hasOnChainProfile={Boolean(myOnChainProfile)}
             walletConnected={connected}

@@ -67,6 +67,7 @@ interface UnderArenaDrawerProps {
   leaderboardLoading: boolean;
   onRefreshLeaderboard: () => void;
   onRegisterProfile: (username: string) => void;
+  defaultHandle?: string;
   registerBusy: boolean;
   hasOnChainProfile: boolean;
   walletConnected: boolean;
@@ -122,6 +123,7 @@ export function UnderArenaDrawer({
   leaderboardLoading,
   onRefreshLeaderboard,
   onRegisterProfile,
+  defaultHandle = "",
   registerBusy,
   hasOnChainProfile,
   walletConnected,
@@ -146,7 +148,13 @@ export function UnderArenaDrawer({
 }: UnderArenaDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>("lobby");
   const [betAmount, setBetAmount] = useState<number>(0.1);
-  const [newUsername, setNewUsername] = useState<string>("");
+  const [newUsername, setNewUsername] = useState<string>(defaultHandle);
+
+  React.useEffect(() => {
+    if (defaultHandle && !newUsername) {
+      setNewUsername(defaultHandle);
+    }
+  }, [defaultHandle, newUsername]);
 
   const totalPool = spectatorPool.playerSol + spectatorPool.opponentSol;
   const playerPct =
