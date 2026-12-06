@@ -20,6 +20,7 @@ import {
   Timer,
   TrendingDown,
   TrendingUp,
+  UserPlus,
   Volume2,
   VolumeX,
   Zap,
@@ -138,6 +139,18 @@ export function PerpsArenaApp() {
     host: string;
   } | null>(null);
 
+  // Real 1v1 human-vs-human room sync state
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [clientSessionId, setClientSessionId] = useState<string>("guest-local");
+  const [copiedRoomLink, setCopiedRoomLink] = useState<boolean>(false);
+  const [remoteOpponent, setRemoteOpponent] = useState<{
+    id: string;
+    name: string;
+    score: number;
+    netPnlPercent: number;
+    positionLabel: string;
+  } | null>(null);
+
   // Under-the-Arena state (real on-chain pool starts at 0.00 SOL)
   const [coachReport, setCoachReport] = useState<CoachReport | null>(null);
   const [coachLoading, setCoachLoading] = useState<boolean>(false);
@@ -174,19 +187,24 @@ export function PerpsArenaApp() {
     (connected && publicKey
       ? shortenAddress(publicKey.toBase58(), 4)
       : "YOU (Guest)");
-  const opponentName =
-    gameMode === "DAILY_CHALLENGE" ? "DAILY TARGET" : "GHOST-09 (AI)";
+  const opponentName = remoteOpponent
+    ? `${remoteOpponent.name} (${remoteOpponent.positionLabel})`
+    : gameMode === "DAILY_CHALLENGE"
+      ? "DAILY TARGET"
+      : "GHOST-09 (AI)";
 
   const recentPricesRef = useRef<number[]>([]);
   recentPricesRef.current = ticks.slice(-20).map((t) => t.price);
   const symbolRef = useRef<MarketSymbol>(symbol);
   symbolRef.current = symbol;
 
-  // 1. Check URL for incoming 1v1 challenge & first-visit guide
+  // 1. Check URL for incoming 1v1 challenge / room link & first-visit guide
   useEffect(() => {
+    setClientSessionId(`p-${Math.random().toString(36).slice(2, 8)}`);
     try {
       const params = new URLSearchParams(window.location.search);
       const matchParam = params.get("match");
+      const roomParam = params.get("room");
       const assetParam = params.get("asset") as MarketSymbol | null;
       const hostParam = params.get("host");
       if (matchParam && /^\d+$/.test(matchParam)) {
@@ -197,11 +215,17 @@ export function PerpsArenaApp() {
           asset: validAsset,
           host: hostParam || "Challenger",
         });
+        setRoomId(`match-${matchParam}`);
         setSymbol(validAsset);
         setStakeMode("STAKED");
+      } else if (roomParam) {
+        const validAsset: MarketSymbol =
+          assetParam && assetParam in MARKETS ? assetParam : "SOL-PERP";
+        setRoomId(roomParam);
+        setSymbol(validAsset);
       }
       const seen = window.localStorage.getItem("perps-arena-seen-guide");
-      if (!seen && !matchParam) {
+      if (!seen && !matchParam && !roomParam) {
         setShowGuide(true);
       }
     } catch {
@@ -439,10 +463,112 @@ export function PerpsArenaApp() {
     () => computeArenaScore(player, currentPrice),
     [player, currentPrice]
   );
-  const opponentScore = useMemo(
+  const ghostOpponentScore = useMemo(
     () => computeArenaScore(opponent, currentPrice),
     [opponent, currentPrice]
   );
+  const opponentScore = useMemo(() => {
+    if (!remoteOpponent) return ghostOpponentScore;
+    return {
+      ...ghostOpponentScore,
+      totalScore: remoteOpponent.score,
+      netPnlPercent: remoteOpponent.netPnlPercent,
+    };
+  }, [remoteOpponent, ghostOpponentScore]);
+
+  // 8. Real-time 1v1 human multiplayer room sync (polls & publishes every 1.2s when in a room)
+  const myRoomPlayerId = publicKey?.toBase58() ?? clientSessionId;
+  useEffect(() => {
+    if (!roomId) {
+      setRemoteOpponent(null);
+      return;
+    }
+    let active = true;
+
+    const syncRoom = async () => {
+      try {
+        const positionLabel = player.position
+          ? `${player.position.side} ${player.position.leverage}x`
+          : "FLAT";
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            asset: symbol,
+            startNow: phase === "LIVE",
+            player: {
+              id: myRoomPlayerId,
+              name: playerName,
+              score: playerScore.totalScore,
+              netPnlPercent: playerScore.netPnlPercent,
+              positionLabel,
+              liquidations: player.liquidations,
+            },
+          }),
+        });
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as {
+          room?: {
+            startedAt: number | null;
+            players: Record<
+              string,
+              {
+                id: string;
+                name: string;
+                score: number;
+                netPnlPercent: number;
+                positionLabel: string;
+              }
+            >;
+          };
+        };
+        const players = data.room?.players ?? {};
+        const other = Object.values(players).find(
+          (p) => p.id !== myRoomPlayerId
+        );
+        if (other) {
+          setRemoteOpponent(other);
+        }
+      } catch {
+        // ignore transient sync errors
+      }
+    };
+
+    void syncRoom();
+    const id = setInterval(() => void syncRoom(), 1200);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [
+    roomId,
+    symbol,
+    phase,
+    myRoomPlayerId,
+    playerName,
+    playerScore.totalScore,
+    playerScore.netPnlPercent,
+    player.position,
+    player.liquidations,
+  ]);
+
+  const handleCreateFree1v1Room = async () => {
+    const newId = `ARENA-${Math.floor(1000 + Math.random() * 9000)}`;
+    setRoomId(newId);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("match");
+    url.searchParams.set("room", newId);
+    url.searchParams.set("asset", symbol);
+    url.searchParams.set("host", playerName);
+    window.history.replaceState({}, "", url.toString());
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setCopiedRoomLink(true);
+      setTimeout(() => setCopiedRoomLink(false), 2500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const requestCoach = useCallback(
     async (
@@ -532,6 +658,7 @@ export function PerpsArenaApp() {
           0.06
         );
         setActiveMatchId(matchId);
+        setRoomId(`match-${matchId.toString()}`);
         setMatchTxSig(sig);
         setSettleTxSig(null);
         void refreshMatches();
@@ -1060,6 +1187,28 @@ export function PerpsArenaApp() {
             >
               <Award className="h-3.5 w-3.5 text-amber-400" />
               Daily Challenge
+            </button>
+            <button
+              onClick={() => void handleCreateFree1v1Room()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+            >
+              {copiedRoomLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>1v1 Link Copied!</span>
+                </>
+              ) : (
+                <>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>
+                    {roomId
+                      ? remoteOpponent
+                        ? `Live vs ${remoteOpponent.name}`
+                        : `Room ${roomId} (Waiting...)`
+                      : "Invite Friend (1v1)"}
+                  </span>
+                </>
+              )}
             </button>
           </div>
 
