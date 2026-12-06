@@ -2,6 +2,7 @@
 
 **Trade like an esports pro. Settle on Solana.**
 
+> **Live Demo:** https://web-nu-six-0kxg1dmt07.vercel.app/  
 > **Solana Perps & Prediction Markets Hackathon Submission**  
 > A consumer-first, 3-minute head-to-head perpetual futures esports game on Solana—featuring capped-risk on-chain staked duels, live spectator prediction pools, real-time perpetuals market feeds, and an AI execution coach built cleanly underneath the game.
 
