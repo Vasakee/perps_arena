@@ -133,6 +133,9 @@ export function PerpsArenaApp() {
   const [settleTxSig, setSettleTxSig] = useState<string | null>(null);
   const [registerBusy, setRegisterBusy] = useState<boolean>(false);
   const [sessionXpDelta, setSessionXpDelta] = useState<number>(0);
+  const [sessionEloDelta, setSessionEloDelta] = useState<number>(0);
+  const [sessionStreak, setSessionStreak] = useState<number | null>(null);
+  const [showEloInfo, setShowEloInfo] = useState<boolean>(false);
 
   // On-chain match & tx state
   const [activeMatchId, setActiveMatchId] = useState<bigint | null>(null);
@@ -215,8 +218,9 @@ export function PerpsArenaApp() {
   }, [leaderboard, publicKey]);
 
   const xp = (myOnChainProfile?.xp ?? 0) + sessionXpDelta;
-  const elo = myOnChainProfile?.elo ?? 1000;
-  const streak = myOnChainProfile?.streak ?? 0;
+  const elo = Math.max(100, (myOnChainProfile?.elo ?? 1000) + sessionEloDelta);
+  const streak =
+    sessionStreak !== null ? sessionStreak : (myOnChainProfile?.streak ?? 0);
   const playerName = customName.trim()
     ? customName.trim()
     : myOnChainProfile?.handle ??
@@ -246,6 +250,18 @@ export function PerpsArenaApp() {
 
       const savedName = window.localStorage.getItem("perps-arena-callsign");
       if (savedName) setCustomName(savedName);
+
+      const savedStats = window.localStorage.getItem("perps-arena-local-stats");
+      if (savedStats) {
+        const parsed = JSON.parse(savedStats) as {
+          xpDelta?: number;
+          eloDelta?: number;
+          streak?: number;
+        };
+        if (typeof parsed.xpDelta === "number") setSessionXpDelta(parsed.xpDelta);
+        if (typeof parsed.eloDelta === "number") setSessionEloDelta(parsed.eloDelta);
+        if (typeof parsed.streak === "number") setSessionStreak(parsed.streak);
+      }
 
       const params = new URLSearchParams(window.location.search);
       const matchParam = params.get("m") || params.get("match");
@@ -867,7 +883,25 @@ export function PerpsArenaApp() {
       const pScore = computeArenaScore(closedPlayer, currentPrice);
       const oScore = computeArenaScore(closedOpponent, currentPrice);
       const won = pScore.totalScore >= oScore.totalScore;
-      setSessionXpDelta((prev) => prev + (won ? 150 : 40));
+      const nextXpDelta = sessionXpDelta + (won ? 150 : 40);
+      const nextEloDelta = sessionEloDelta + (won ? 24 : -16);
+      const nextStreak = won ? streak + 1 : 0;
+
+      setSessionXpDelta(nextXpDelta);
+      setSessionEloDelta(nextEloDelta);
+      setSessionStreak(nextStreak);
+      try {
+        window.localStorage.setItem(
+          "perps-arena-local-stats",
+          JSON.stringify({
+            xpDelta: nextXpDelta,
+            eloDelta: nextEloDelta,
+            streak: nextStreak,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
 
       void requestCoach(closedPlayer, currentPrice, oScore.totalScore);
       return;
@@ -1449,7 +1483,53 @@ export function PerpsArenaApp() {
                 </button>
               )}
               <span className="text-slate-600">·</span>
-              <span className="text-amber-400 font-semibold">{elo} ELO</span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowEloInfo((v) => !v)}
+                  onMouseEnter={() => setShowEloInfo(true)}
+                  onMouseLeave={() => setShowEloInfo(false)}
+                  className="inline-flex items-center gap-1 text-amber-400 font-semibold hover:text-amber-300 cursor-pointer"
+                >
+                  <span>{elo} ELO</span>
+                  <HelpCircle className="h-3 w-3 opacity-70" />
+                </button>
+                {showEloInfo && (
+                  <div className="absolute right-0 top-8 z-50 w-64 rounded-xl border border-white/15 bg-[#111318] p-3.5 text-left font-sans text-xs text-slate-300 shadow-2xl">
+                    <div className="font-bold text-white mb-1">
+                      What is ELO Rating?
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-slate-400">
+                      Your competitive trading skill score (starts at{" "}
+                      <strong className="text-white">1000</strong>).
+                    </p>
+                    <div className="mt-2 space-y-1 font-mono text-[11px]">
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Win Match</span>
+                        <span className="text-emerald-400 font-bold">
+                          +24 ELO · +150 XP
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Lose Match</span>
+                        <span className="text-rose-400 font-bold">
+                          -16 ELO · +40 XP
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Rank Tier</span>
+                        <span className="text-amber-300 font-bold">
+                          {rankTier.name} ({xp} XP)
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-2 pt-2 border-t border-white/10 text-[10px] text-slate-500">
+                      Settle Staked Devnet matches to lock your ELO permanently
+                      on the Solana Leaderboard.
+                    </p>
+                  </div>
+                )}
+              </div>
               {streak > 0 && (
                 <>
                   <span className="text-slate-600">·</span>
@@ -1818,8 +1898,8 @@ export function PerpsArenaApp() {
                     }`}
                   >
                     {playerScore.totalScore >= opponentScore.totalScore
-                      ? "VICTORY · +150 XP"
-                      : "DEFEAT · +40 XP"}
+                      ? "VICTORY · +24 ELO · +150 XP"
+                      : "DEFEAT · -16 ELO · +40 XP"}
                   </span>
                   <h2 className="mt-2 text-2xl font-bold text-white">
                     {playerScore.totalScore >= opponentScore.totalScore
