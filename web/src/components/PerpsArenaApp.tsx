@@ -210,11 +210,10 @@ export function PerpsArenaApp() {
   const xp = (myOnChainProfile?.xp ?? 0) + sessionXpDelta;
   const elo = myOnChainProfile?.elo ?? 1000;
   const streak = myOnChainProfile?.streak ?? 0;
-  const playerName =
-    myOnChainProfile?.handle ??
-    (customName.trim()
-      ? customName.trim()
-      : connected && publicKey
+  const playerName = customName.trim()
+    ? customName.trim()
+    : myOnChainProfile?.handle ??
+      (connected && publicKey
         ? shortenAddress(publicKey.toBase58(), 4)
         : "Rookie");
   const opponentName = remoteOpponent
@@ -1566,18 +1565,23 @@ export function PerpsArenaApp() {
                     margin. Outscore {opponentName} in 3 minutes while
                     protecting your drawdown.
                   </p>
-                  {!myOnChainProfile && (
-                    <div className="mt-4 flex items-center gap-2">
-                      <input
-                        type="text"
-                        maxLength={20}
-                        value={customName}
-                        onChange={(e) => updateCustomName(e.target.value)}
-                        placeholder="Enter your player name..."
-                        className="h-10 w-56 rounded-xl border border-white/20 bg-[#111318]/90 px-3.5 text-center font-mono text-xs font-semibold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
-                      />
-                    </div>
-                  )}
+                  <div className="mt-4 flex flex-col items-center gap-1.5">
+                    <label
+                      htmlFor="arena-start-name"
+                      className="font-mono text-[10px] uppercase tracking-wider text-slate-400"
+                    >
+                      Your Arena Callsign
+                    </label>
+                    <input
+                      id="arena-start-name"
+                      type="text"
+                      maxLength={20}
+                      value={customName || myOnChainProfile?.handle || ""}
+                      onChange={(e) => updateCustomName(e.target.value)}
+                      placeholder="Enter your player name..."
+                      className="h-10 w-60 rounded-xl border border-emerald-400/40 bg-[#111318]/95 px-3.5 text-center font-mono text-xs font-semibold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                    />
+                  </div>
                   <button
                     disabled={txBusy || currentPrice <= 0}
                     onClick={() => void startMatch()}
@@ -2031,6 +2035,8 @@ export function PerpsArenaApp() {
         onClose={closeGuide}
         onStartMatch={() => void startMatch()}
         onStartTour={() => setShowTour(true)}
+        playerName={customName || myOnChainProfile?.handle || ""}
+        onChangePlayerName={updateCustomName}
       />
 
       <GuidedTour

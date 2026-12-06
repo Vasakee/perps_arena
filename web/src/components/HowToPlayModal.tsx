@@ -16,6 +16,8 @@ interface HowToPlayModalProps {
   onClose: () => void;
   onStartMatch: () => void;
   onStartTour: () => void;
+  playerName: string;
+  onChangePlayerName: (val: string) => void;
 }
 
 export function HowToPlayModal({
@@ -23,6 +25,8 @@ export function HowToPlayModal({
   onClose,
   onStartMatch,
   onStartTour,
+  playerName,
+  onChangePlayerName,
 }: HowToPlayModalProps) {
   if (!open) return null;
 
@@ -111,12 +115,25 @@ export function HowToPlayModal({
           ))}
         </div>
 
-        {/* Footer CTA */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#0B0D12] px-6 py-4">
-          <span className="font-mono text-[11px] text-slate-400">
-            Tip: Start in <strong className="text-white">Free Practice</strong>{" "}
-            — no wallet needed to try your first round.
-          </span>
+        {/* Footer CTA with Player Name input */}
+        <div className="flex flex-col gap-3 border-t border-white/10 bg-[#0B0D12] px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="guide-player-name"
+              className="font-mono text-[11px] font-semibold text-slate-400 whitespace-nowrap"
+            >
+              Player Name:
+            </label>
+            <input
+              id="guide-player-name"
+              type="text"
+              maxLength={20}
+              value={playerName}
+              onChange={(e) => onChangePlayerName(e.target.value)}
+              placeholder="Enter your name..."
+              className="h-9 w-44 rounded-lg border border-white/15 bg-[#111318] px-3 font-mono text-xs font-semibold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+            />
+          </div>
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => {
