@@ -91,6 +91,15 @@ export async function POST(
     }
 
     if (body.action === "accept") {
+      if (room.hostId === body.player.id) {
+        return NextResponse.json(
+          {
+            error:
+              "You cannot join your own 1v1 invite link. Share this link with a friend or open it with a different wallet.",
+          },
+          { status: 400 }
+        );
+      }
       room.status = "ACCEPTED";
       room.startedAt = room.startedAt ?? now;
       room.respondedBy = body.player.name;

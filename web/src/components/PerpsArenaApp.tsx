@@ -148,6 +148,7 @@ export function PerpsArenaApp() {
     roomId: string;
     asset: MarketSymbol;
     host: string;
+    hostId?: string;
     staked: boolean;
   } | null>(null);
 
@@ -235,8 +236,14 @@ export function PerpsArenaApp() {
 
   // 1. Check URL for incoming 1v1 challenge / room link, saved callsign & first-visit guide
   useEffect(() => {
-    setClientSessionId(`p-${Math.random().toString(36).slice(2, 8)}`);
     try {
+      let stableId = window.localStorage.getItem("perps-arena-client-id");
+      if (!stableId) {
+        stableId = `p-${Math.random().toString(36).slice(2, 10)}`;
+        window.localStorage.setItem("perps-arena-client-id", stableId);
+      }
+      setClientSessionId(stableId);
+
       const savedName = window.localStorage.getItem("perps-arena-callsign");
       if (savedName) setCustomName(savedName);
 
@@ -270,7 +277,12 @@ export function PerpsArenaApp() {
             setSymbol(sym);
             setIncomingChallenge((prev) =>
               prev
-                ? { ...prev, host: d.room.hostName || prev.host, asset: sym }
+                ? {
+                    ...prev,
+                    host: d.room.hostName || prev.host,
+                    hostId: d.room.hostId,
+                    asset: sym,
+                  }
                 : prev
             );
           })
@@ -298,7 +310,12 @@ export function PerpsArenaApp() {
             setSymbol(sym);
             setIncomingChallenge((prev) =>
               prev
-                ? { ...prev, host: d.room.hostName || prev.host, asset: sym }
+                ? {
+                    ...prev,
+                    host: d.room.hostName || prev.host,
+                    hostId: d.room.hostId,
+                    asset: sym,
+                  }
                 : prev
             );
           })
@@ -999,6 +1016,17 @@ export function PerpsArenaApp() {
     if (!incomingChallenge) return;
     setTxError(null);
 
+    if (
+      incomingChallenge.hostId &&
+      incomingChallenge.hostId === myRoomPlayerId
+    ) {
+      const msg =
+        "You cannot join your own 1v1 invite link. Share it with a friend or switch to a different wallet.";
+      setTxError(msg);
+      pushToast("danger", msg);
+      return;
+    }
+
     if (incomingChallenge.staked && incomingChallenge.matchId !== null) {
       if (!connected || !publicKey) {
         setTxError(
@@ -1035,22 +1063,36 @@ export function PerpsArenaApp() {
     }
 
     // Notify host in real time that challenge was accepted
-    await fetch(`/api/rooms/${encodeURIComponent(incomingChallenge.roomId)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        asset: incomingChallenge.asset,
-        action: "accept",
-        player: {
-          id: myRoomPlayerId,
-          name: playerName,
-          score: 25,
-          netPnlPercent: 0,
-          positionLabel: "FLAT",
-          liquidations: 0,
-        },
-      }),
-    });
+    const acceptRes = await fetch(
+      `/api/rooms/${encodeURIComponent(incomingChallenge.roomId)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          asset: incomingChallenge.asset,
+          action: "accept",
+          player: {
+            id: myRoomPlayerId,
+            name: playerName,
+            score: 25,
+            netPnlPercent: 0,
+            positionLabel: "FLAT",
+            liquidations: 0,
+          },
+        }),
+      }
+    );
+
+    if (!acceptRes.ok) {
+      const errData = (await acceptRes.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      const msg =
+        errData.error || "Unable to join this 1v1 challenge.";
+      setTxError(msg);
+      pushToast("danger", msg);
+      return;
+    }
 
     setRoomId(incomingChallenge.roomId);
     setIsRoomHost(false);
@@ -1258,6 +1300,11 @@ export function PerpsArenaApp() {
         0.005
       );
       setSettleTxSig(sig);
+      sfx.closeWin(muted);
+      pushToast(
+        "success",
+        `Match settled on Solana Devnet! ${(m.stakeSol * 2).toFixed(2)} SOL transferred to winner.`
+      );
       await Promise.all([refreshMatches(), refreshLeaderboard()]);
     } catch (err) {
       setTxError(
@@ -1936,12 +1983,22 @@ export function PerpsArenaApp() {
                 </button>
               </div>
 
-              {stakeMode === "STAKED" && !connected && (
+              {stakeMode === "STAKED" && (
                 <div className="flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-200">
                   <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>
-                    Connect Solflare or Phantom (Devnet) to escrow 0.05 SOL in
-                    the on-chain Anchor match PDA.
+                    <strong>Solana Devnet Mode:</strong> Stakes use real{" "}
+                    <strong>Devnet SOL</strong> (free test SOL, zero real money
+                    at risk) and settle on-chain in ~1s.{" "}
+                    {!connected && "Connect Solflare/Phantom on Devnet. "}
+                    <a
+                      href="https://faucet.solana.com/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline text-amber-100 hover:text-white"
+                    >
+                      Need Devnet SOL?
+                    </a>
                   </span>
                 </div>
               )}
