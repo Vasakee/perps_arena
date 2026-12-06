@@ -10,7 +10,27 @@ body {
   color: #f8fafc;
 }
 
-/* Match Solana Wallet Adapter modal to matte obsidian theme */
+/* Match Solana Wallet Adapter button & modal to matte obsidian theme */
+.wallet-adapter-button.arena-wallet-btn,
+.wallet-adapter-button-trigger {
+  height: 36px !important;
+  padding: 0 14px !important;
+  border-radius: 12px !important;
+  background-color: #161922 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #f8fafc !important;
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+}
+
+.wallet-adapter-button.arena-wallet-btn:hover,
+.wallet-adapter-button-trigger:hover {
+  background-color: #1f2430 !important;
+  border-color: rgba(52, 211, 153, 0.45) !important;
+}
+
 .wallet-adapter-modal-wrapper {
   background: #111318 !important;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;

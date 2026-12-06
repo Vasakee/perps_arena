@@ -1210,28 +1210,26 @@ export function PerpsArenaApp() {
     <div className="min-h-screen bg-[#090A0D] text-slate-100 selection:bg-emerald-500/30">
       {/* Top Broadcast Header */}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#090A0D]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400">
-              <Swords className="h-5 w-5" />
+        <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          {/* Left: Brand */}
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400">
+              <Swords className="h-4 w-4" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-white">
-                  PERPS ARENA
-                </span>
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
-                  SOLANA DEVNET
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                3-Minute Competitive Perps ·{" "}
-                {wsConnected ? "Live WebSocket Feed" : "Connecting Live Feed..."}
-              </p>
+            <div className="flex items-center gap-2">
+              <span className="text-sm sm:text-base font-bold tracking-tight text-white">
+                PERPS ARENA
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 rounded bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${wsConnected ? "bg-emerald-400" : "bg-amber-400"}`}
+                />
+                DEVNET
+              </span>
             </div>
           </div>
 
-          {/* Market Switcher Pills */}
+          {/* Center: Market Switcher */}
           <div className="hidden items-center gap-1 rounded-xl border border-white/10 bg-[#111318] p-1 md:flex">
             {(Object.keys(MARKETS) as MarketSymbol[]).map((sym) => {
               const active = sym === symbol;
@@ -1240,7 +1238,7 @@ export function PerpsArenaApp() {
                   key={sym}
                   disabled={phase === "LIVE"}
                   onClick={() => handleSelectSymbol(sym)}
-                  className={`rounded-lg px-3 py-1.5 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                  className={`rounded-lg px-3 py-1 font-mono text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed ${
                     active
                       ? "bg-white text-[#090A0D]"
                       : "text-slate-400 hover:text-white"
@@ -1252,34 +1250,9 @@ export function PerpsArenaApp() {
             })}
           </div>
 
-          {/* Demo Tour + Guide + Mute + Real On-Chain Rank Pill + Wallet Adapter */}
+          {/* Right: Compact Player Pill + Icon Controls + Wallet */}
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setMuted((m) => !m)}
-              title={muted ? "Unmute Arcade SFX" : "Mute Arcade SFX"}
-              aria-label={muted ? "Unmute Arcade SFX" : "Mute Arcade SFX"}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#111318] text-slate-300 hover:border-white/30 hover:text-white transition-colors cursor-pointer"
-            >
-              {muted ? (
-                <VolumeX className="h-4 w-4 text-slate-500" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-emerald-400" />
-              )}
-            </button>
-            <button
-              onClick={() => setShowTour(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
-            >
-              <span>Demo Tour</span>
-            </button>
-            <button
-              onClick={() => setShowGuide(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#111318] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-white/30 hover:text-white transition-colors cursor-pointer"
-            >
-              <HelpCircle className="h-3.5 w-3.5 text-slate-300" />
-              <span className="hidden sm:inline">Guide</span>
-            </button>
-            <div className="hidden sm:flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#111318] px-3 py-1.5 font-mono text-xs">
+            <div className="hidden lg:flex items-center gap-2 rounded-xl border border-white/10 bg-[#111318] px-3 py-1.5 font-mono text-xs">
               {editingName && !myOnChainProfile ? (
                 <form
                   onSubmit={(e) => {
@@ -1294,7 +1267,7 @@ export function PerpsArenaApp() {
                     value={customName}
                     onChange={(e) => updateCustomName(e.target.value)}
                     onBlur={() => setEditingName(false)}
-                    placeholder="Your callsign..."
+                    placeholder="Callsign..."
                     className="w-24 bg-transparent text-xs font-bold text-white outline-none border-b border-emerald-400"
                   />
                 </form>
@@ -1304,7 +1277,7 @@ export function PerpsArenaApp() {
                   title={
                     myOnChainProfile
                       ? "On-chain registered handle"
-                      : "Click to set your Arena callsign"
+                      : "Click to edit callsign"
                   }
                   onClick={() => {
                     if (!myOnChainProfile) setEditingName(true);
@@ -1314,16 +1287,43 @@ export function PerpsArenaApp() {
                   {playerName}
                 </button>
               )}
-              <span className="text-slate-600">|</span>
-              <span className="text-amber-400 font-bold">{rankTier.name}</span>
-              <span className="text-slate-600">|</span>
-              <span className="text-white">{elo} ELO</span>
-              <span className="text-slate-600">|</span>
-              <span className="inline-flex items-center gap-1 text-amber-400">
-                <Flame className="h-3.5 w-3.5" /> {streak}
-              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-amber-400 font-semibold">{elo} ELO</span>
+              {streak > 0 && (
+                <>
+                  <span className="text-slate-600">·</span>
+                  <span className="inline-flex items-center gap-0.5 text-amber-400">
+                    <Flame className="h-3 w-3" />
+                    {streak}
+                  </span>
+                </>
+              )}
             </div>
-            <WalletMultiButton className="!h-9 !rounded-xl !bg-white !px-3.5 !text-xs !font-bold !text-[#090A0D] hover:!bg-slate-200" />
+
+            <div className="flex items-center rounded-xl border border-white/10 bg-[#111318] p-0.5">
+              <button
+                onClick={() => setMuted((m) => !m)}
+                title={muted ? "Unmute SFX" : "Mute SFX"}
+                aria-label={muted ? "Unmute SFX" : "Mute SFX"}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
+              >
+                {muted ? (
+                  <VolumeX className="h-3.5 w-3.5 text-slate-500" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                )}
+              </button>
+              <button
+                onClick={() => setShowGuide(true)}
+                title="How to Play & Demo Tour"
+                aria-label="How to Play & Demo Tour"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <WalletMultiButton className="arena-wallet-btn" />
           </div>
         </div>
       </header>
