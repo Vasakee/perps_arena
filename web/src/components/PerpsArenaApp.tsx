@@ -1503,28 +1503,6 @@ export function PerpsArenaApp() {
               <Award className="h-3.5 w-3.5 text-amber-400" />
               Daily Challenge
             </button>
-            <button
-              onClick={() => void handleCreateFree1v1Room()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
-            >
-              {copiedRoomLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  <span>1v1 Link Copied!</span>
-                </>
-              ) : (
-                <>
-                  <UserPlus className="h-3.5 w-3.5" />
-                  <span>
-                    {roomId
-                      ? remoteOpponent
-                        ? `Live vs ${remoteOpponent.name}`
-                        : `Room ${roomId} (Waiting...)`
-                      : "Invite Friend (1v1)"}
-                  </span>
-                </>
-              )}
-            </button>
           </div>
 
           {gameMode === "DAILY_CHALLENGE" && (
@@ -1672,16 +1650,39 @@ export function PerpsArenaApp() {
                       className="h-10 w-60 rounded-xl border border-emerald-400/40 bg-[#111318]/95 px-3.5 text-center font-mono text-xs font-semibold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
                     />
                   </div>
-                  <button
-                    disabled={txBusy || currentPrice <= 0}
-                    onClick={() => void startMatch()}
-                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-6 py-3 text-sm font-bold text-[#090A0D] shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    {stakeMode === "STAKED"
-                      ? "Stake 0.05 SOL & Start Match"
-                      : "Start 3:00 Quick Match"}
-                  </button>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      disabled={txBusy || currentPrice <= 0}
+                      onClick={() => void startMatch()}
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-xs sm:text-sm font-bold text-[#090A0D] shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      {stakeMode === "STAKED"
+                        ? "Stake 0.05 SOL & Invite"
+                        : gameMode === "DAILY_CHALLENGE"
+                          ? "Start Daily Challenge"
+                          : "Play vs AI (GHOST-09)"}
+                    </button>
+                    {gameMode === "QUICK_MATCH" && stakeMode === "PRACTICE" && (
+                      <button
+                        disabled={txBusy || currentPrice <= 0}
+                        onClick={() => void handleCreateFree1v1Room()}
+                        className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/45 bg-emerald-500/10 px-4 py-2.5 text-xs sm:text-sm font-bold text-emerald-300 hover:bg-emerald-500/20 transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {copiedRoomLink ? (
+                          <>
+                            <Check className="h-4 w-4" />
+                            <span>Invite Link Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="h-4 w-4" />
+                            <span>Invite a Friend</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
