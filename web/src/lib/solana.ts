@@ -210,6 +210,31 @@ export function buildPlaceSpectatorBetIx(
   });
 }
 
+export function buildClaimSpectatorWinningsIx(
+  spectator: PublicKey,
+  matchId: bigint
+): TransactionInstruction {
+  const [matchEscrow] = deriveMatchEscrowPda(matchId);
+  const [spectatorPool] = deriveSpectatorPoolPda(matchId);
+  const [spectatorTicket] = deriveSpectatorTicketPda(matchId, spectator);
+
+  const data = Buffer.concat([
+    Buffer.from(DISC.claim_spectator_winnings),
+    encodeU64LE(matchId),
+  ]);
+
+  return new TransactionInstruction({
+    programId: PERPS_ARENA_PROGRAM_ID,
+    keys: [
+      { pubkey: spectator, isSigner: true, isWritable: true },
+      { pubkey: matchEscrow, isSigner: false, isWritable: false },
+      { pubkey: spectatorPool, isSigner: false, isWritable: true },
+      { pubkey: spectatorTicket, isSigner: false, isWritable: true },
+    ],
+    data,
+  });
+}
+
 export async function buildSettleMatchIx(
   connection: Connection,
   authority: PublicKey,

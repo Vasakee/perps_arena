@@ -80,6 +80,10 @@ interface UnderArenaDrawerProps {
   };
   spectatorBusy?: boolean;
   onChainMatchActive?: boolean;
+  onChainMatchSettled?: boolean;
+  onClaimSpectatorWinnings: () => void;
+  claimBusy?: boolean;
+  claimTxSig?: string | null;
   txError?: string | null;
   onChainMatches: OnChainMatch[];
   matchesLoading: boolean;
@@ -125,6 +129,10 @@ export function UnderArenaDrawer({
   spectatorPool,
   spectatorBusy = false,
   onChainMatchActive = false,
+  onChainMatchSettled = false,
+  onClaimSpectatorWinnings,
+  claimBusy = false,
+  claimTxSig = null,
   txError = null,
   onChainMatches,
   matchesLoading,
@@ -387,9 +395,20 @@ export function UnderArenaDrawer({
                                 </button>
                               )}
                               {m.status === "Settled" && m.winner && (
-                                <span className="text-[11px] text-emerald-400">
-                                  Won by {shortenAddress(m.winner)}
-                                </span>
+                                <div className="inline-flex items-center gap-2">
+                                  <span className="text-[11px] text-emerald-400">
+                                    Won by {shortenAddress(m.winner)}
+                                  </span>
+                                  <button
+                                    onClick={() => {
+                                      onSpectateLobbyMatch(m);
+                                      setTab("spectator");
+                                    }}
+                                    className="rounded-lg border border-amber-400/40 bg-amber-400/15 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                                  >
+                                    Claim
+                                  </button>
+                                </div>
                               )}
                             </div>
                           </td>
@@ -716,28 +735,57 @@ export function UnderArenaDrawer({
                 </div>
               </div>
 
-              {spectatorPool.userPick ? (
-                <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300 font-mono">
-                  <div>
-                    Active On-Chain Ticket: Backed{" "}
-                    <strong>
-                      {spectatorPool.userPick === "PLAYER"
-                        ? playerName
-                        : opponentName}
-                    </strong>{" "}
-                    with {spectatorPool.userAmount} SOL
-                  </div>
-                  {spectatorPool.txSig && (
-                    <a
-                      href={explorerTxUrl(spectatorPool.txSig, "devnet")}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-white underline hover:text-emerald-200"
-                    >
-                      Verified on Solana Devnet{" "}
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+              {spectatorPool.userPick || onChainMatchSettled ? (
+                <div className="space-y-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300 font-mono">
+                  {spectatorPool.userPick ? (
+                    <div>
+                      Active On-Chain Ticket: Backed{" "}
+                      <strong>
+                        {spectatorPool.userPick === "PLAYER"
+                          ? playerName
+                          : opponentName}
+                      </strong>{" "}
+                      with {spectatorPool.userAmount} SOL
+                    </div>
+                  ) : (
+                    <div>
+                      Match Settled On-Chain — if you backed the winning player,
+                      claim your proportional payout from the SpectatorPool PDA.
+                    </div>
                   )}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {spectatorPool.txSig && (
+                      <a
+                        href={explorerTxUrl(spectatorPool.txSig, "devnet")}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-white underline hover:text-emerald-200"
+                      >
+                        Bet Verified <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    {onChainMatchSettled && !claimTxSig && (
+                      <button
+                        disabled={claimBusy}
+                        onClick={onClaimSpectatorWinnings}
+                        className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-[#090A0D] hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                      >
+                        {claimBusy
+                          ? "Claiming..."
+                          : "Claim Spectator Winnings"}
+                      </button>
+                    )}
+                    {claimTxSig && (
+                      <a
+                        href={explorerTxUrl(claimTxSig, "devnet")}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-2 py-1 text-[11px] font-bold text-amber-300 hover:underline"
+                      >
+                        Winnings Claimed <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-2">

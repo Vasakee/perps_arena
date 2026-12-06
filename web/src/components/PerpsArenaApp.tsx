@@ -49,6 +49,7 @@ import {
 import {
   OnChainMatch,
   buildCancelMatchIx,
+  buildClaimSpectatorWinningsIx,
   buildCreateMatchIx,
   buildInitProfileIx,
   buildJoinMatchIx,
@@ -128,6 +129,8 @@ export function PerpsArenaApp() {
   const [txBusy, setTxBusy] = useState<boolean>(false);
   const [txError, setTxError] = useState<string | null>(null);
   const [spectatorBusy, setSpectatorBusy] = useState<boolean>(false);
+  const [claimBusy, setClaimBusy] = useState<boolean>(false);
+  const [claimTxSig, setClaimTxSig] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
   const [incomingChallenge, setIncomingChallenge] = useState<{
     matchId: bigint;
@@ -757,7 +760,38 @@ export function PerpsArenaApp() {
 
   const handleSpectateLobbyMatch = (m: OnChainMatch) => {
     setActiveMatchId(m.matchId);
+    setClaimTxSig(null);
     setTxError(null);
+  };
+
+  const handleClaimSpectatorWinnings = async () => {
+    setTxError(null);
+    if (!connected || !publicKey || activeMatchId === null) {
+      setTxError(
+        "Connect the wallet that placed the winning spectator bet first."
+      );
+      return;
+    }
+    setClaimBusy(true);
+    try {
+      const ix = buildClaimSpectatorWinningsIx(publicKey, activeMatchId);
+      const sig = await sendAndConfirmArenaTx(
+        connection,
+        publicKey,
+        sendTransaction,
+        ix,
+        0.002
+      );
+      setClaimTxSig(sig);
+    } catch (err) {
+      setTxError(
+        err instanceof Error
+          ? err.message
+          : "Could not claim spectator winnings (requires a winning unclaimed ticket on a settled match)."
+      );
+    } finally {
+      setClaimBusy(false);
+    }
   };
 
   const handleSettleOnChainMatch = async (m: OnChainMatch) => {
@@ -1531,6 +1565,10 @@ export function PerpsArenaApp() {
             spectatorPool={spectatorPool}
             spectatorBusy={spectatorBusy}
             onChainMatchActive={activeMatchId !== null}
+            onChainMatchSettled={activeOnChainMatch?.status === "Settled"}
+            onClaimSpectatorWinnings={() => void handleClaimSpectatorWinnings()}
+            claimBusy={claimBusy}
+            claimTxSig={claimTxSig}
             txError={txError}
             onChainMatches={onChainMatches}
             matchesLoading={matchesLoading}
