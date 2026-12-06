@@ -1565,10 +1565,8 @@ export function PerpsArenaApp() {
                       ? `Ready, ${playerName}?`
                       : "Ready to Enter the Arena?"}
                   </h1>
-                  <p className="mt-2 max-w-md text-xs sm:text-sm text-slate-300">
-                    Trade 100% real-time {symbol} price ticks with $10,000 arena
-                    margin. Outscore {opponentName} in 3 minutes while
-                    protecting your drawdown.
+                  <p className="mt-1.5 font-mono text-xs text-slate-400">
+                    3 minutes · $10,000 margin · Outscore {opponentName}
                   </p>
                   <div className="mt-4 flex flex-col items-center gap-1.5">
                     <label
