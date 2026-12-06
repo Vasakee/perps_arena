@@ -7,6 +7,7 @@ import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import {
   AlertTriangle,
   Award,
+  Bell,
   Check,
   Copy,
   ExternalLink,
@@ -23,6 +24,7 @@ import {
   UserPlus,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -73,7 +75,7 @@ import {
   UnderArenaDrawer,
 } from "./UnderArenaDrawer";
 
-type MatchPhase = "IDLE" | "LIVE" | "FINISHED";
+type MatchPhase = "IDLE" | "WAITING" | "LIVE" | "FINISHED";
 type GameMode = "QUICK_MATCH" | "DAILY_CHALLENGE";
 
 const MATCH_DURATION_SEC = 180; // 3-minute esports round
@@ -134,15 +136,37 @@ export function PerpsArenaApp() {
   const [claimTxSig, setClaimTxSig] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
   const [incomingChallenge, setIncomingChallenge] = useState<{
-    matchId: bigint;
+    matchId: bigint | null;
+    roomId: string;
     asset: MarketSymbol;
     host: string;
+    staked: boolean;
   } | null>(null);
+
+  // Real-time notification toast
+  const [toast, setToast] = useState<{
+    id: number;
+    tone: "success" | "danger" | "info";
+    message: string;
+  } | null>(null);
+
+  const pushToast = useCallback(
+    (tone: "success" | "danger" | "info", message: string) => {
+      const id = Date.now();
+      setToast({ id, tone, message });
+      setTimeout(() => {
+        setToast((curr) => (curr?.id === id ? null : curr));
+      }, 5000);
+    },
+    []
+  );
 
   // Real 1v1 human-vs-human room sync state
   const [roomId, setRoomId] = useState<string | null>(null);
+  const [isRoomHost, setIsRoomHost] = useState<boolean>(false);
   const [clientSessionId, setClientSessionId] = useState<string>("guest-local");
   const [copiedRoomLink, setCopiedRoomLink] = useState<boolean>(false);
+  const lastRoomStatusRef = useRef<string | null>(null);
   const [remoteOpponent, setRemoteOpponent] = useState<{
     id: string;
     name: string;
@@ -212,16 +236,23 @@ export function PerpsArenaApp() {
           assetParam && assetParam in MARKETS ? assetParam : "SOL-PERP";
         setIncomingChallenge({
           matchId: BigInt(matchParam),
+          roomId: `match-${matchParam}`,
           asset: validAsset,
           host: hostParam || "Challenger",
+          staked: true,
         });
-        setRoomId(`match-${matchParam}`);
         setSymbol(validAsset);
         setStakeMode("STAKED");
       } else if (roomParam) {
         const validAsset: MarketSymbol =
           assetParam && assetParam in MARKETS ? assetParam : "SOL-PERP";
-        setRoomId(roomParam);
+        setIncomingChallenge({
+          matchId: null,
+          roomId: roomParam,
+          asset: validAsset,
+          host: hostParam || "Challenger",
+          staked: false,
+        });
         setSymbol(validAsset);
       }
       const seen = window.localStorage.getItem("perps-arena-seen-guide");
@@ -476,11 +507,12 @@ export function PerpsArenaApp() {
     };
   }, [remoteOpponent, ghostOpponentScore]);
 
-  // 8. Real-time 1v1 human multiplayer room sync (polls & publishes every 1.2s when in a room)
+  // 8. Real-time 1v1 human multiplayer room sync + Accept/Decline notifications
   const myRoomPlayerId = publicKey?.toBase58() ?? clientSessionId;
   useEffect(() => {
     if (!roomId) {
       setRemoteOpponent(null);
+      lastRoomStatusRef.current = null;
       return;
     }
     let active = true;
@@ -495,7 +527,7 @@ export function PerpsArenaApp() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             asset: symbol,
-            startNow: phase === "LIVE",
+            action: "sync",
             player: {
               id: myRoomPlayerId,
               name: playerName,
@@ -509,7 +541,9 @@ export function PerpsArenaApp() {
         if (!res.ok || !active) return;
         const data = (await res.json()) as {
           room?: {
+            status: "WAITING" | "ACCEPTED" | "DECLINED";
             startedAt: number | null;
+            respondedBy: string | null;
             players: Record<
               string,
               {
@@ -522,7 +556,39 @@ export function PerpsArenaApp() {
             >;
           };
         };
-        const players = data.room?.players ?? {};
+
+        const rm = data.room;
+        if (!rm) return;
+
+        const prevStatus = lastRoomStatusRef.current;
+        if (prevStatus !== rm.status) {
+          lastRoomStatusRef.current = rm.status;
+
+          if (rm.status === "ACCEPTED" && phase === "WAITING") {
+            setPlayer(createInitialTraderState());
+            setOpponent(createInitialTraderState());
+            setSecondsLeft(MATCH_DURATION_SEC);
+            setCoachReport(null);
+            setPhase("LIVE");
+            sfx.matchStart(muted);
+            pushToast(
+              "success",
+              `${rm.respondedBy || "Opponent"} accepted your 1v1 challenge! Match is LIVE.`
+            );
+          } else if (rm.status === "DECLINED" && isRoomHost) {
+            setPhase("IDLE");
+            setRoomId(null);
+            setIsRoomHost(false);
+            sfx.closeLoss(muted);
+            pushToast(
+              "danger",
+              `${rm.respondedBy || "Opponent"} declined your 1v1 challenge.`
+            );
+            return;
+          }
+        }
+
+        const players = rm.players ?? {};
         const other = Object.values(players).find(
           (p) => p.id !== myRoomPlayerId
         );
@@ -535,7 +601,7 @@ export function PerpsArenaApp() {
     };
 
     void syncRoom();
-    const id = setInterval(() => void syncRoom(), 1200);
+    const id = setInterval(() => void syncRoom(), 900);
     return () => {
       active = false;
       clearInterval(id);
@@ -544,17 +610,42 @@ export function PerpsArenaApp() {
     roomId,
     symbol,
     phase,
+    isRoomHost,
     myRoomPlayerId,
     playerName,
     playerScore.totalScore,
     playerScore.netPnlPercent,
     player.position,
     player.liquidations,
+    muted,
+    pushToast,
   ]);
 
   const handleCreateFree1v1Room = async () => {
     const newId = `ARENA-${Math.floor(1000 + Math.random() * 9000)}`;
     setRoomId(newId);
+    setIsRoomHost(true);
+    lastRoomStatusRef.current = "WAITING";
+    setPhase("WAITING");
+
+    // Initialize room on server immediately
+    void fetch(`/api/rooms/${encodeURIComponent(newId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        asset: symbol,
+        action: "create",
+        player: {
+          id: myRoomPlayerId,
+          name: playerName,
+          score: 25,
+          netPnlPercent: 0,
+          positionLabel: "FLAT",
+          liquidations: 0,
+        },
+      }),
+    });
+
     const url = new URL(window.location.href);
     url.searchParams.delete("match");
     url.searchParams.set("room", newId);
@@ -564,9 +655,16 @@ export function PerpsArenaApp() {
     try {
       await navigator.clipboard.writeText(url.toString());
       setCopiedRoomLink(true);
+      pushToast(
+        "info",
+        `1v1 invite link copied (${newId}). Match will start as soon as your opponent accepts!`
+      );
       setTimeout(() => setCopiedRoomLink(false), 2500);
     } catch {
-      // ignore clipboard errors
+      pushToast(
+        "info",
+        `1v1 room ${newId} created. Waiting for opponent to accept.`
+      );
     }
   };
 
@@ -658,10 +756,24 @@ export function PerpsArenaApp() {
           0.06
         );
         setActiveMatchId(matchId);
-        setRoomId(`match-${matchId.toString()}`);
+        const stakedRoom = `match-${matchId.toString()}`;
+        setRoomId(stakedRoom);
+        setIsRoomHost(true);
+        lastRoomStatusRef.current = "WAITING";
         setMatchTxSig(sig);
         setSettleTxSig(null);
         void refreshMatches();
+        // Wait for Player B to accept & join on-chain before starting the 3:00 clock
+        setPlayer(createInitialTraderState());
+        setOpponent(createInitialTraderState());
+        setSecondsLeft(MATCH_DURATION_SEC);
+        setCoachReport(null);
+        setPhase("WAITING");
+        pushToast(
+          "info",
+          "0.05 SOL escrowed! Share your 1v1 invite link — the match starts as soon as your opponent accepts."
+        );
+        return;
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : "Transaction cancelled or failed.";
@@ -754,43 +866,104 @@ export function PerpsArenaApp() {
   const handleJoinChallenge = async () => {
     if (!incomingChallenge) return;
     setTxError(null);
-    if (!connected || !publicKey) {
-      setTxError(
-        "Connect Solflare or Phantom (Devnet) to accept this 0.05 SOL 1v1 challenge."
-      );
-      return;
+
+    if (incomingChallenge.staked && incomingChallenge.matchId !== null) {
+      if (!connected || !publicKey) {
+        setTxError(
+          "Connect Solflare or Phantom (Devnet) to accept this 0.05 SOL 1v1 challenge."
+        );
+        return;
+      }
+
+      setTxBusy(true);
+      try {
+        const ix = buildJoinMatchIx(publicKey, incomingChallenge.matchId);
+        const sig = await sendAndConfirmArenaTx(
+          connection,
+          publicKey,
+          sendTransaction,
+          ix,
+          0.06
+        );
+        setActiveMatchId(incomingChallenge.matchId);
+        setMatchTxSig(sig);
+        setSettleTxSig(null);
+        void refreshMatches();
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not join on-chain match (ensure you use a different wallet than Player A).";
+        setTxError(msg);
+        setTxBusy(false);
+        return;
+      } finally {
+        setTxBusy(false);
+      }
     }
 
-    setTxBusy(true);
+    // Notify host in real time that challenge was accepted
+    await fetch(`/api/rooms/${encodeURIComponent(incomingChallenge.roomId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        asset: incomingChallenge.asset,
+        action: "accept",
+        player: {
+          id: myRoomPlayerId,
+          name: playerName,
+          score: 25,
+          netPnlPercent: 0,
+          positionLabel: "FLAT",
+          liquidations: 0,
+        },
+      }),
+    });
+
+    setRoomId(incomingChallenge.roomId);
+    setIsRoomHost(false);
+    lastRoomStatusRef.current = "ACCEPTED";
+    setIncomingChallenge(null);
+
+    setPlayer(createInitialTraderState());
+    setOpponent(createInitialTraderState());
+    setSecondsLeft(MATCH_DURATION_SEC);
+    setCoachReport(null);
+    setPhase("LIVE");
+    sfx.matchStart(muted);
+    pushToast(
+      "success",
+      `Challenge accepted! Live 1v1 match vs ${incomingChallenge.host} started.`
+    );
+  };
+
+  const handleDeclineChallenge = async () => {
+    if (!incomingChallenge) return;
     try {
-      const ix = buildJoinMatchIx(publicKey, incomingChallenge.matchId);
-      const sig = await sendAndConfirmArenaTx(
-        connection,
-        publicKey,
-        sendTransaction,
-        ix,
-        0.06
-      );
-      setActiveMatchId(incomingChallenge.matchId);
-      setMatchTxSig(sig);
-      setSettleTxSig(null);
-      setIncomingChallenge(null);
-      void refreshMatches();
-
-      setPlayer(createInitialTraderState());
-      setOpponent(createInitialTraderState());
-      setSecondsLeft(MATCH_DURATION_SEC);
-      setCoachReport(null);
-      setPhase("LIVE");
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Could not join on-chain match (ensure you use a different wallet than Player A).";
-      setTxError(msg);
-    } finally {
-      setTxBusy(false);
+      await fetch(`/api/rooms/${encodeURIComponent(incomingChallenge.roomId)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          asset: incomingChallenge.asset,
+          action: "decline",
+          player: {
+            id: myRoomPlayerId,
+            name: playerName,
+            score: 0,
+            netPnlPercent: 0,
+            positionLabel: "FLAT",
+            liquidations: 0,
+          },
+        }),
+      });
+    } catch {
+      // ignore
     }
+    pushToast(
+      "info",
+      `You declined ${incomingChallenge.host}'s 1v1 challenge.`
+    );
+    setIncomingChallenge(null);
   };
 
   const handleSpectatorPick = async (
@@ -1104,7 +1277,7 @@ export function PerpsArenaApp() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6">
-        {/* Incoming 1v1 On-Chain Challenge Banner */}
+        {/* Incoming 1v1 Challenge Banner (Free or Staked) */}
         {incomingChallenge && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/50 bg-emerald-500/10 px-4 py-3">
             <div className="flex items-center gap-3">
@@ -1113,20 +1286,21 @@ export function PerpsArenaApp() {
               </div>
               <div>
                 <div className="text-sm font-bold text-white">
-                  1v1 On-Chain Challenge from {incomingChallenge.host}
+                  1v1 Challenge from {incomingChallenge.host}
                 </div>
                 <div className="font-mono text-xs text-emerald-300">
-                  Match #{incomingChallenge.matchId.toString().slice(-6)} ·{" "}
-                  {incomingChallenge.asset} · 0.05 SOL Devnet Escrow
+                  {incomingChallenge.staked && incomingChallenge.matchId !== null
+                    ? `Match #${incomingChallenge.matchId.toString().slice(-6)} · ${incomingChallenge.asset} · 0.05 SOL Devnet Escrow`
+                    : `Room ${incomingChallenge.roomId} · ${incomingChallenge.asset} · Free 1v1 Duel`}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setIncomingChallenge(null)}
-                className="rounded-xl border border-white/15 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/5 cursor-pointer"
+                onClick={() => void handleDeclineChallenge()}
+                className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25 cursor-pointer"
               >
-                Dismiss
+                Decline
               </button>
               <button
                 disabled={txBusy}
@@ -1134,7 +1308,11 @@ export function PerpsArenaApp() {
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-[#090A0D] hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
-                {txBusy ? "Joining On-Chain..." : "Accept & Stake 0.05 SOL"}
+                {txBusy
+                  ? "Joining..."
+                  : incomingChallenge.staked
+                    ? "Accept & Stake 0.05 SOL"
+                    : "Accept 1v1 Challenge"}
               </button>
             </div>
           </div>
@@ -1342,6 +1520,51 @@ export function PerpsArenaApp() {
                       ? "Stake 0.05 SOL & Start Match"
                       : "Start 3:00 Quick Match"}
                   </button>
+                </div>
+              )}
+
+              {phase === "WAITING" && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-[#090A0D]/82 backdrop-blur-md p-6 text-center">
+                  <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 font-mono text-xs text-amber-300 animate-pulse">
+                    <Bell className="h-3.5 w-3.5" />
+                    WAITING FOR OPPONENT TO ACCEPT ({roomId})
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-bold text-white">
+                    1v1 Challenge Sent
+                  </h2>
+                  <p className="mt-1.5 max-w-md text-xs text-slate-300">
+                    The 3:00 timer is paused until your opponent clicks{" "}
+                    <strong className="text-emerald-300">Accept</strong>. You&apos;ll
+                    get a real-time notification the second they accept or
+                    decline.
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      onClick={() => {
+                        if (activeMatchId !== null) {
+                          void handleCopyInvite();
+                        } else if (roomId) {
+                          const url = new URL(window.location.href);
+                          void navigator.clipboard.writeText(url.toString());
+                          pushToast("info", "1v1 invite link copied!");
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-[#090A0D] hover:bg-emerald-400 cursor-pointer"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy Invite Link
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPhase("IDLE");
+                        setRoomId(null);
+                        setIsRoomHost(false);
+                      }}
+                      className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      Cancel Wait
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1744,6 +1967,32 @@ export function PerpsArenaApp() {
         onClose={() => setShowTour(false)}
         onFinishAndPlay={() => void startMatch()}
       />
+
+      {/* Real-Time Challenge Notification Toast */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed right-4 top-20 z-50 flex max-w-sm items-start gap-3 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-md transition-all ${
+            toast.tone === "success"
+              ? "border-emerald-400/50 bg-[#0B2219]/95 text-emerald-100"
+              : toast.tone === "danger"
+                ? "border-rose-500/50 bg-[#260D13]/95 text-rose-100"
+                : "border-amber-400/40 bg-[#181611]/95 text-amber-100"
+          }`}
+        >
+          <Bell className="mt-0.5 h-4 w-4 shrink-0" />
+          <p className="text-xs font-semibold leading-relaxed">
+            {toast.message}
+          </p>
+          <button
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="rounded p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
