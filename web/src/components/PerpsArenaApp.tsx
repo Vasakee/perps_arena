@@ -882,10 +882,11 @@ export function PerpsArenaApp() {
 
       const pScore = computeArenaScore(closedPlayer, currentPrice);
       const oScore = computeArenaScore(closedOpponent, currentPrice);
-      const won = pScore.totalScore >= oScore.totalScore;
-      const nextXpDelta = sessionXpDelta + (won ? 150 : 40);
-      const nextEloDelta = sessionEloDelta + (won ? 24 : -16);
-      const nextStreak = won ? streak + 1 : 0;
+      const isDraw = pScore.totalScore === oScore.totalScore;
+      const won = pScore.totalScore > oScore.totalScore;
+      const nextXpDelta = sessionXpDelta + (won ? 150 : isDraw ? 60 : 40);
+      const nextEloDelta = sessionEloDelta + (won ? 24 : isDraw ? 10 : -16);
+      const nextStreak = won ? streak + 1 : isDraw ? streak : 0;
 
       setSessionXpDelta(nextXpDelta);
       setSessionEloDelta(nextEloDelta);
@@ -1511,6 +1512,12 @@ export function PerpsArenaApp() {
                         </span>
                       </div>
                       <div className="flex justify-between">
+                        <span className="text-slate-400">Draw (Tie)</span>
+                        <span className="text-amber-300 font-bold">
+                          +10 ELO · +60 XP
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
                         <span className="text-slate-400">Lose Match</span>
                         <span className="text-rose-400 font-bold">
                           -16 ELO · +40 XP
@@ -1892,19 +1899,25 @@ export function PerpsArenaApp() {
                 <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-[#090A0D]/85 backdrop-blur-md p-6 text-center">
                   <span
                     className={`rounded-full px-3 py-1 font-mono text-xs font-bold ${
-                      playerScore.totalScore >= opponentScore.totalScore
+                      playerScore.totalScore > opponentScore.totalScore
                         ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                        : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                        : playerScore.totalScore === opponentScore.totalScore
+                          ? "bg-amber-400/20 text-amber-300 border border-amber-400/40"
+                          : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
                     }`}
                   >
-                    {playerScore.totalScore >= opponentScore.totalScore
+                    {playerScore.totalScore > opponentScore.totalScore
                       ? "VICTORY · +24 ELO · +150 XP"
-                      : "DEFEAT · -16 ELO · +40 XP"}
+                      : playerScore.totalScore === opponentScore.totalScore
+                        ? "DRAW (TIE) · +10 ELO · +60 XP"
+                        : "DEFEAT · -16 ELO · +40 XP"}
                   </span>
                   <h2 className="mt-2 text-2xl font-bold text-white">
-                    {playerScore.totalScore >= opponentScore.totalScore
+                    {playerScore.totalScore > opponentScore.totalScore
                       ? `Well played, ${playerName}!`
-                      : `Tough round, ${playerName}`}{" "}
+                      : playerScore.totalScore === opponentScore.totalScore
+                        ? `Dead even, ${playerName}!`
+                        : `Tough round, ${playerName}`}{" "}
                     ({playerScore.totalScore} vs {opponentScore.totalScore})
                   </h2>
                   <p className="mt-1 font-mono text-xs text-slate-300">
