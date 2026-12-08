@@ -574,7 +574,15 @@ export function UnderArenaDrawer({
                   open interest. Click any card to switch your Arena market.
                 </p>
               </div>
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <a
+                  href="https://app.phoenix.trade/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  Phoenix Trade <ExternalLink className="h-3 w-3" />
+                </a>
                 <a
                   href="https://app.drift.trade/"
                   target="_blank"

@@ -1997,6 +1997,16 @@ export function PerpsArenaApp() {
                       <RotateCcw className="h-4 w-4" />
                       Play Rematch
                     </button>
+                    <a
+                      href={`https://x.com/intent/tweet?text=${encodeURIComponent(
+                        `Just scored ${playerScore.totalScore} pts (${playerScore.netPnlPercent >= 0 ? "+" : ""}${playerScore.netPnlPercent.toFixed(2)}% PnL, ${player.liquidations} liquidations) on Perps Arena! Think you can beat my score on @solana?`
+                      )}&url=${encodeURIComponent("https://web-nu-six-0kxg1dmt07.vercel.app/")}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/15"
+                    >
+                      Share Score on X <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
                   </div>
                 </div>
               )}

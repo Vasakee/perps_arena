@@ -14,6 +14,9 @@
 | :--- | :--- | :--- |
 | **Anchor Program ID** | `9jWzcHiJP3Bx85V35zAxFedNtPgegb4pg5MqfxoSGLuC` | [View Program on Solana Explorer](https://explorer.solana.com/address/9jWzcHiJP3Bx85V35zAxFedNtPgegb4pg5MqfxoSGLuC?cluster=devnet) |
 | **Devnet Deploy Tx** | `5Cfxms6kbuZ78ygsCamJVJCoRL41KqGmCzjgPzCQAsTCECm5RVSqLdYHoKu9sjyypzVgSNCgWNjtc9PY3LqS1JLC` | [View Deploy Tx](https://explorer.solana.com/tx/5Cfxms6kbuZ78ygsCamJVJCoRL41KqGmCzjgPzCQAsTCECm5RVSqLdYHoKu9sjyypzVgSNCgWNjtc9PY3LqS1JLC?cluster=devnet) |
+| **Verified `settle_match` Tx** | `3DusisQjZ3SX4mcuocKd5CBL16RUfSRAEprHFHo24anKATj6jDgokK9EPYsAaRSoM2JFtZSpgQ6wCYLcoreSGhK5` | [View Settlement Payout Tx](https://explorer.solana.com/tx/3DusisQjZ3SX4mcuocKd5CBL16RUfSRAEprHFHo24anKATj6jDgokK9EPYsAaRSoM2JFtZSpgQ6wCYLcoreSGhK5?cluster=devnet) |
+| **Verified `place_spectator_bet` Tx** | `4jXpnVr2LfHLdETrvngmYutUXP6uQMSAJsZGE95wqZkVPZXjRwj2hm95Ws4MnNNygAq3LwT6aJ3S7DsiVYzAbVDa` | [View Spectator Bet Tx](https://explorer.solana.com/tx/4jXpnVr2LfHLdETrvngmYutUXP6uQMSAJsZGE95wqZkVPZXjRwj2hm95Ws4MnNNygAq3LwT6aJ3S7DsiVYzAbVDa?cluster=devnet) |
+| **Verified `claim_spectator_winnings` Tx** | `2ZDnYxvXzc1SRgoHbSNP4cBBKRxtUdeEwCUh8Wy2pK3YoKzye5WmtuDUbjHyMAqDCtPPmDEo9hUuiYN5Yxy5SjCv` | [View Spectator Claim Tx](https://explorer.solana.com/tx/2ZDnYxvXzc1SRgoHbSNP4cBBKRxtUdeEwCUh8Wy2pK3YoKzye5WmtuDUbjHyMAqDCtPPmDEo9hUuiYN5Yxy5SjCv?cluster=devnet) |
 | **Cluster** | Solana Devnet (`4.5.0-rc.1`, SBPF `v3`) | — |
 
 ---
