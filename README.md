@@ -17,6 +17,10 @@
 | **Verified `settle_match` Tx** | `3DusisQjZ3SX4mcuocKd5CBL16RUfSRAEprHFHo24anKATj6jDgokK9EPYsAaRSoM2JFtZSpgQ6wCYLcoreSGhK5` | [View Settlement Payout Tx](https://explorer.solana.com/tx/3DusisQjZ3SX4mcuocKd5CBL16RUfSRAEprHFHo24anKATj6jDgokK9EPYsAaRSoM2JFtZSpgQ6wCYLcoreSGhK5?cluster=devnet) |
 | **Verified `place_spectator_bet` Tx** | `4jXpnVr2LfHLdETrvngmYutUXP6uQMSAJsZGE95wqZkVPZXjRwj2hm95Ws4MnNNygAq3LwT6aJ3S7DsiVYzAbVDa` | [View Spectator Bet Tx](https://explorer.solana.com/tx/4jXpnVr2LfHLdETrvngmYutUXP6uQMSAJsZGE95wqZkVPZXjRwj2hm95Ws4MnNNygAq3LwT6aJ3S7DsiVYzAbVDa?cluster=devnet) |
 | **Verified `claim_spectator_winnings` Tx** | `2ZDnYxvXzc1SRgoHbSNP4cBBKRxtUdeEwCUh8Wy2pK3YoKzye5WmtuDUbjHyMAqDCtPPmDEo9hUuiYN5Yxy5SjCv` | [View Spectator Claim Tx](https://explorer.solana.com/tx/2ZDnYxvXzc1SRgoHbSNP4cBBKRxtUdeEwCUh8Wy2pK3YoKzye5WmtuDUbjHyMAqDCtPPmDEo9hUuiYN5Yxy5SjCv?cluster=devnet) |
+| **Latest Settled Match (`SOL-PERP`, `0xn3n` vs `pyper`)** | `46qK4QQ1DQWW1xWktnoFYEPunqDoP7Krt5jogkByUGJ5hgfi9tFD5LPqag91KEBFEvPnBHvW3Vumx7bYEEuJiFsA` | [View Settlement Tx](https://explorer.solana.com/tx/46qK4QQ1DQWW1xWktnoFYEPunqDoP7Krt5jogkByUGJ5hgfi9tFD5LPqag91KEBFEvPnBHvW3Vumx7bYEEuJiFsA?cluster=devnet) |
+| **Latest Settled Match (`ETH-PERP`, `pyper` vs `Clade`)** | `5aLdGJhnf943vkeZdkd8t7B3yCoysr6WYbYvLW5YCNdvUW9r9fyB2YUPnC5Ehk35NSdMci3FwT4dBUX9y3p4URwk` | [View Settlement Tx](https://explorer.solana.com/tx/5aLdGJhnf943vkeZdkd8t7B3yCoysr6WYbYvLW5YCNdvUW9r9fyB2YUPnC5Ehk35NSdMci3FwT4dBUX9y3p4URwk?cluster=devnet) |
+| **Latest Settled Match (`BTC-PERP`, `Clade` vs `0xn3n`)** | `5yGGcCK9qbm6WqYrW3wfmCuRDjHc8zcNy5DaL4Q3AyDrs8yFV4WYrcnVjGMgwSy6zbw8o7JjrVEFR59qrxPRMgNh` | [View Settlement Tx](https://explorer.solana.com/tx/5yGGcCK9qbm6WqYrW3wfmCuRDjHc8zcNy5DaL4Q3AyDrs8yFV4WYrcnVjGMgwSy6zbw8o7JjrVEFR59qrxPRMgNh?cluster=devnet) |
+| **Live Devnet State** | **9** unique `PlayerProfile` wallets · **10** `MatchEscrow` PDAs (**8 Settled**, **2 Open**) | Live in **Devnet Lobby** & **Leaderboard** |
 | **Cluster** | Solana Devnet (`4.5.0-rc.1`, SBPF `v3`) | — |
 
 ---
