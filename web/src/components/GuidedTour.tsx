@@ -19,9 +19,9 @@ export const ARENA_TOUR_STEPS: TourStep[] = [
   },
   {
     target: "chart",
-    tag: "2 / 5 · LIVE PYTH ORACLE",
+    tag: "2 / 5 · LIVE PERPS FEED",
     title: "Real-Time Chart & Red Liquidation Line",
-    body: "Prices stream live from Pyth Network. As soon as you open a trade, your white Entry line and red dashed LIQ (liquidation) line appear right here—don't let the price hit red!",
+    body: "Prices stream in real time from live perpetuals feeds. As soon as you open a trade, your white Entry line and red dashed LIQ (liquidation) line appear right here—don't let the price hit red!",
   },
   {
     target: "controls",

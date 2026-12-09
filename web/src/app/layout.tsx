@@ -16,7 +16,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Perps Arena | Trade Like an Esports Pro on Solana",
   description:
-    "3-minute head-to-head perpetuals arena powered by live Pyth price feeds, risk-adjusted scoring, AI coaching, and Solana Anchor settlement.",
+    "3-minute head-to-head perpetuals arena powered by real-time perpetuals feeds, risk-adjusted scoring, AI coaching, and Solana Anchor settlement.",
 };
 
 export default function RootLayout({
